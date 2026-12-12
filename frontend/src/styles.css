@@ -261,23 +261,6 @@ body {
 
 /* ---------- route scene (scroll-scrubbed) ---------- */
 
-.route-scene { position: relative; }
-.route-progress {
-  height: 3px;
-  background: var(--rule-soft);
-  border-radius: 2px;
-  margin: 0 0 1.6rem;
-  overflow: hidden;
-}
-.route-progress-fill {
-  height: 100%;
-  width: 100%;
-  background: var(--signal);
-  transform: scaleX(0);
-  transform-origin: left center;
-}
-.line-cell { transition: none; }
-
 .wordmark {
   font-family: var(--serif);
   font-weight: 560;
@@ -440,63 +423,46 @@ button.ghost:hover:not(:disabled) { color: var(--ink); border-color: var(--ink);
 }
 
 /* ==========================================================================
-   THE LINE — three-movement mechanism spread
+   THE LINE — drawn transit-map route (motion lives in motion.ts)
    ========================================================================== */
 
-.line-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0;
-  border-top: 1px solid var(--rule);
-  border-bottom: 1px solid var(--rule);
-  margin-bottom: 0.5rem;
-}
-.line-cell {
-  padding: 1.3rem 1.4rem 1.4rem;
-  border-right: 1px solid var(--rule-soft);
-  position: relative;
-}
-.line-cell:last-child { border-right: none; }
-.line-cell::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: var(--ink);
-}
-.line-cell:nth-child(2)::before { background: var(--signal); }
-.line-cell:nth-child(3)::before { background: var(--proof); }
+.route-scene { position: relative; }
 
-.line-num {
-  font-family: var(--serif);
-  font-style: italic;
-  font-size: 2.6rem;
-  line-height: 1;
-  color: var(--signal);
+.route-map {
   display: block;
-  margin-bottom: .7rem;
+  width: 100%;
+  height: auto;
+  margin: 0.4rem 0 0.8rem;
 }
-.line-cell h3 {
-  font-family: var(--serif);
-  font-weight: 560;
-  font-size: 1.15rem;
-  margin: 0 0 .45rem;
+.route-map .map-label {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  fill: var(--ink);
 }
-.line-cell p {
-  font-size: .8rem;
-  line-height: 1.6;
-  color: var(--body);
-  margin: 0;
+.route-map .map-sub {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  fill: var(--muted);
 }
-.line-cell code {
-  font-size: .72rem;
-  color: var(--signal);
-  background: var(--signal-soft);
-  padding: .05rem .35rem;
-  border-radius: 2px;
+.route-map .st-ring {
+  fill: var(--sheet);
+  stroke: var(--ink);
+  stroke-width: 2.6;
+  transition: stroke 300ms ease;
 }
+.route-map .st-ring.branch { stroke-width: 2; }
+.route-map .st-settle .st-ring { stroke: var(--signal); }
+.route-map .st-refund .st-ring { stroke: var(--proof); }
+.route-map .st-core {
+  fill: var(--ink);
+  transition: fill 300ms ease;
+}
+.route-map .st-settle .st-core { fill: var(--signal); }
+.route-map .st-refund .st-core { fill: var(--proof); }
+.route-train { opacity: 0; }
 
 /* ==========================================================================
    CONSIST — one escrow as a timetable entry
@@ -678,6 +644,30 @@ button.ghost:hover:not(:disabled) { color: var(--ink); border-color: var(--ink);
   color: var(--proof);
   border-color: var(--proof);
   background: var(--proof-soft);
+}
+
+/* ---------- consist foot — ticket stub ---------- */
+
+.consist-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  border-top: 1px dashed var(--rule);
+  padding-top: .7rem;
+  margin-bottom: .8rem;
+}
+.consist-stub-label {
+  font-size: .58rem;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.barcode {
+  height: 24px;
+  width: 150px;
+  opacity: 0.85;
 }
 
 /* ---------- instrument ---------- */

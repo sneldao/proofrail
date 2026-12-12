@@ -99,8 +99,9 @@ live escrow is a "consist" — a timetable entry with a generative guilloché
 proof seal, a VAULT→TERMINUS track driven by the on-chain deadline, a live
 countdown, telegraph-scramble status words, and published-attestation
 detection — all readable without a wallet. A live ticker tape streams the
-chain tip, vaulted total and consist count; statuses render as ink stamps
-and the mechanism section scrolls as a stamped route. Connect a CIP-30
+chain tip, vaulted total and consist count; statuses render as ink stamps,
+each consist carries a seed-derived barcode stub, and the mechanism is a
+drawn transit map whose consist you scroll LOCK → ATTEST → TERMINUS. Connect a CIP-30
 wallet (Lace, Eternl, Typhon, …) to lock a vault, publish an attestation,
 settle, or refund. In the demo the connected wallet acts as both sponsor and
 attestor; the on-chain rules are unchanged — the attestor is simply a

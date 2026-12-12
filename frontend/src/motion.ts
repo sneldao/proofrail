@@ -1,4 +1,5 @@
 import gsap from "gsap";
+import { MotionPathPlugin } from "gsap/MotionPathPlugin";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
 import "lenis/dist/lenis.css";
@@ -42,7 +43,7 @@ export function initMotion() {
   inited = true;
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
-  gsap.registerPlugin(ScrollTrigger);
+  gsap.registerPlugin(ScrollTrigger, MotionPathPlugin);
 
   const lenis = new Lenis({ lerp: 0.09, wheelMultiplier: 0.9 });
   lenis.on("scroll", ScrollTrigger.update);
@@ -82,32 +83,45 @@ export function initMotion() {
     );
   });
 
-  // --- the route: progress bar scrubs across the mechanism scene while
-  // each ledger cell punches in like a stamp being applied ---
-  gsap.to(".route-progress-fill", {
-    scaleX: 1,
-    ease: "none",
+  // --- the line: the consist travels LOCK → ATTEST → TERMINUS as the scene
+  // scrolls; each station's core swells and takes the signal ink as the
+  // train passes. One scrubbed timeline drives the whole journey. ---
+  const train = document.querySelector(".route-train");
+  const journey = gsap.timeline({
     scrollTrigger: {
       trigger: ".route-scene",
-      start: "top 78%",
-      end: "bottom 55%",
-      scrub: 0.6,
+      start: "top 82%",
+      end: "bottom 42%",
+      scrub: 0.5,
     },
   });
 
-  gsap.utils.toArray<HTMLElement>(".line-cell").forEach((cell, i) => {
-    gsap.fromTo(
-      cell,
-      { opacity: 0, y: 26, scale: 0.95 },
-      {
-        opacity: 1,
-        y: 0,
-        scale: 1,
-        duration: 0.75,
-        ease: "power3.out",
-        delay: i * 0.1,
-        scrollTrigger: { trigger: cell, start: "top 90%", once: true },
-      },
-    );
-  });
+  if (train) {
+    journey
+      .fromTo(train, { opacity: 0 }, { opacity: 1, duration: 0.04 }, 0)
+      .to(
+        train,
+        {
+          motionPath: {
+            path: "#routeTravel",
+            align: "#routeTravel",
+            alignOrigin: [0.5, 0.5],
+          },
+          ease: "none",
+          duration: 1,
+        },
+        0,
+      );
+  }
+
+  const light = (station: string, at: number, ink: string) => {
+    journey
+      .to(`${station} .st-core`, { attr: { r: 6.5 }, fill: ink, duration: 0.06 }, at)
+      .to(`${station} .st-ring`, { attr: { stroke: ink }, duration: 0.06 }, at);
+  };
+  light(".st-lock", 0.04, "#b23c17");
+  light(".st-attest", 0.5, "#b23c17");
+  light(".st-term", 0.94, "#b23c17");
+  light(".st-settle", 1.0, "#b23c17");
+  light(".st-refund", 1.0, "#3a6b34");
 }

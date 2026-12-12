@@ -22,6 +22,8 @@ import {
 } from "./read";
 import { Rail, countdown } from "./rail";
 import { Seal } from "./seal";
+import { Barcode } from "./barcode";
+import { RouteMap } from "./route-map";
 import { Stamp } from "./stamp";
 import { Ticker } from "./ticker";
 
@@ -261,8 +263,8 @@ export default function App() {
           <p className="wordmark-sub">attestation-gated conditional escrow</p>
           <p className="tagline">
             ADA locked in a vault pays out <em>only</em> when the attestor&rsquo;s
-            verdict is consumed in the same transaction — or refunds itself after
-            the deadline. <strong>The ledger is public; only the keys move the trains.</strong>
+            verdict is consumed in the same transaction — otherwise it refunds
+            itself after the deadline.
           </p>
           <div className="hero-actions">
             {!wallet && (
@@ -307,43 +309,10 @@ export default function App() {
 
       <section>
         <div className="section-head reveal">
-          <span className="section-kicker">§ The mechanism</span>
-          <h2 className="section-title">How a consist moves</h2>
+          <span className="section-kicker">§ The line</span>
+          <h2 className="section-title">One route, three stations</h2>
         </div>
-        <div className="route-scene">
-          <div className="route-progress" aria-hidden>
-            <div className="route-progress-fill" />
-          </div>
-          <div className="line-grid">
-          <div className="line-cell">
-            <span className="line-num">i.</span>
-            <h3>Lock the vault</h3>
-            <p>
-              The sponsor seals <code>amount × deadline × payout table ×
-              attestor</code> into a datum at the escrow address.
-              The UTxO <em>is</em> the contract.
-            </p>
-          </div>
-          <div className="line-cell">
-            <span className="line-num">ii.</span>
-            <h3>Board the proof</h3>
-            <p>
-              The attestor publishes a signed verdict naming the subject.
-              It waits at their address until a settle consumes it —
-              the proof is the ticket.
-            </p>
-          </div>
-          <div className="line-cell">
-            <span className="line-num">iii.</span>
-            <h3>Settle — or refund</h3>
-            <p>
-              Settlement requires the attestation UTxO{" "}
-              <em>in the same transaction</em>. Miss the deadline and
-              anyone can send the vault home.
-            </p>
-          </div>
-          </div>
-        </div>
+        <RouteMap />
       </section>
 
       <section className="consists">
@@ -385,7 +354,7 @@ export default function App() {
               <label>Deadline (hours) <input value={deadlineHours} onChange={(e) => setDeadlineHours(e.target.value)} /></label>
               <label>Beneficiary address <input value={beneficiary} onChange={(e) => setBeneficiary(e.target.value)} /></label>
             </div>
-            <p className="dim">You are sponsor and attestor in this demo; payouts: <code>approved</code> → beneficiary, <code>rejected</code> → sponsor.</p>
+            <p className="dim">Payouts: <code>approved</code> → beneficiary, <code>rejected</code> → sponsor. You are sponsor and attestor.</p>
             <button onClick={create} disabled={busy || !subjectId.trim()}>Lock vault</button>
           </section>
 
@@ -487,6 +456,11 @@ function EscrowCard(props: {
           <span className="meta-k">locked</span>
           <span className="meta-v mono">{lockedAt ? new Date(lockedAt).toLocaleString() : "—"}</span>
         </div>
+      </div>
+
+      <div className="consist-foot">
+        <span className="consist-stub-label">admit one · settlement stub</span>
+        <Barcode seed={utxo.input.txHash} className="barcode" />
       </div>
 
       <details className="instrument">
