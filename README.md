@@ -50,6 +50,7 @@ rules, trust model and invariants: [`spec/proofrail.md`](spec/proofrail.md).
 | `devnet/` | Yaci DevKit local chain + integration smoke test |
 | `frontend/` | Vite + React dApp (CIP-30 wallet, preprod) |
 | `spec/` | Human-readable protocol specification |
+| `pitch/` | Hackathon pitch (PDF + source) |
 
 ### On-chain
 

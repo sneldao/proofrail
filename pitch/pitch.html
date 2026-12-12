@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>ProofRail — Pitch</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+    color: #1a1d23; line-height: 1.5; font-size: 10.5pt; margin: 0;
+  }
+  h1 { font-size: 26pt; margin: 0 0 2mm; letter-spacing: -0.5px; }
+  h2 { font-size: 13pt; margin: 7mm 0 2mm; border-bottom: 2px solid #1a1d23; padding-bottom: 1mm; }
+  .sub { color: #555; font-size: 11pt; margin-bottom: 6mm; }
+  .tag { display:inline-block; background:#eef2ff; border:1px solid #c7d2fe; color:#3730a3;
+         border-radius: 4px; padding: 1px 7px; font-size: 9pt; margin-right: 4px; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0; font-size: 9.5pt; }
+  th, td { border: 1px solid #c9cdd6; padding: 2mm 3mm; text-align: left; vertical-align: top; }
+  th { background: #f4f5f8; }
+  code, .mono { font-family: "SF Mono", Menlo, monospace; font-size: 8.5pt; }
+  .flow { font-family: "SF Mono", Menlo, monospace; font-size: 9pt; background:#f7f8fa;
+          border:1px solid #e2e5ea; border-radius:6px; padding:3mm 4mm; white-space:pre-wrap; }
+  ul { margin: 1mm 0 2mm 5mm; padding: 0; }
+  li { margin-bottom: 1mm; }
+  .small { font-size: 8.5pt; color:#666; }
+  .money td:first-child { font-weight: 600; width: 34%; }
+</style>
+</head>
+<body>
+
+<h1>ProofRail</h1>
+<div class="sub">Attestation-gated conditional escrow on Cardano &nbsp;·&nbsp; Cardano DevX Hackathon 2026 &nbsp;·&nbsp; Team ProofRail</div>
+
+<p><b>One line:</b> ProofRail is a settlement rail for proof-gated payments — ADA locked in an
+on-chain vault that pays out <i>only</i> when a designated attestor publishes a signed
+attestation for the agreed subject, and refunds automatically after a deadline. No oracle
+middleware, no trusted intermediary, no new token.</p>
+
+<h2>What it does</h2>
+<div class="flow">sponsor locks vault ──► attestor publishes attestation UTxO ──► settle tx consumes both
+        (validity &lt; deadline)                    │
+                                                   └──► or refund tx after deadline (permissionless)</div>
+
+<p>The trick is Cardano-native: the "proof" is itself a UTxO. An attestor publishes a small
+output at their own key address carrying <code>AttestationDatum { subjectId, outcome, nonce }</code>.
+The escrow validator requires the settlement transaction to <b>consume that exact UTxO in the
+same transaction</b> and verifies its payment credential equals the attestor hash committed in
+the escrow datum. Because only the attestor's key can spend that UTxO, the attestation is
+unforgeable — and because the vault is an eUTXO with an immutable datum, the payout table,
+deadline and refund path cannot be changed after funding.</p>
+
+<p><span class="tag">Aiken validator</span><span class="tag">MeshJS SDK</span>
+<span class="tag">contracts-library</span><span class="tag">Yaci DevKit e2e</span>
+<span class="tag">preprod live</span></p>
+
+<h2>Why it wins</h2>
+<table>
+  <tr><th>Axis</th><th>Evidence</th></tr>
+  <tr><td>Technical execution</td><td>Custom Aiken spending validator with 11 unit tests; off-chain
+    contract with typed datum encoding; full devnet round-trip (create → attest → settle → refund)
+    in <code>just test</code>; same lifecycle confirmed on <b>preprod</b> with 5 transactions.</td></tr>
+  <tr><td>Innovation</td><td>Attestation-as-consumed-UTxO is a settlement primitive Cardano expresses
+    more cleanly than account-model chains: atomicity is ledger-enforced, replay is impossible
+    (the attestation UTxO is destroyed on settlement), and refund is permissionless by validity
+    range — no admin key, no upgrade path, no oracle to bribe.</td></tr>
+  <tr><td>Real-world use</td><td>Bounties and grants paid against deliverable attestations; agent-work
+    escrow where a verifier signs completion; milestone tranches; prediction/settlement markets
+    where resolution is a signed attestation rather than a price feed.</td></tr>
+  <tr><td>Completion</td><td>Working protocol, SDK, tests, frontend and live preprod deployment —
+    not a mock.</td></tr>
+</table>
+
+<h2>How it makes money</h2>
+<table class="money">
+  <tr><th>Stream</th><th>Mechanism</th><th>Why it's credible</th></tr>
+  <tr><td>Settlement fee</td><td>The validator only requires <i>an</i> output ≥ vault value to the
+    beneficiary — it does not constrain other outputs. A protocol treasury output (e.g. 0.5–1% or a
+    flat fee) rides along in every settlement tx at zero extra cost. Sponsors opt in by including
+    the treasury credential; the fee is enforced socially/by attestor policy, not by extra
+    validator complexity.</td>
+    <td>Every settled escrow pays once; volume scales with usage, no token needed.</td></tr>
+  <tr><td>Attestor-as-a-service</td><td>Attestors (auditors, arbiters, AI verifiers) run the attestation
+    issuer; ProofRail can operate a hosted attestor registry/SDK and take a per-attestation or
+    per-escrow cut.</td>
+    <td>The attestor role is already a first-class on-chain credential — monetizing it is natural.</td></tr>
+  <tr><td>White-label escrows</td><td>Teams fork the parameterized datum (sponsor, attestor,
+    subjectId, payout table, deadline are all per-escrow) for grants, hackathons, freelance
+    milestone payments — a managed deployment with a monthly fee.</td>
+    <td>The datum is the product; no redeploy needed per customer.</td></tr>
+  <tr><td>Settlement rail (long term)</td><td>ProofRail is designed to be the settlement leg for
+    proof-gated markets — the same vault/attestation primitive underwrites larger venues
+    (commit–reveal auctions, prediction-market resolution, agent escrow networks).</td>
+    <td>Fees accrue at the settlement layer regardless of which market sits on top.</td></tr>
+</table>
+
+<h2>Deployment status (preprod)</h2>
+<table>
+  <tr><th>Item</th><th>Value</th></tr>
+  <tr><td>Script address</td><td class="mono">addr_test1wr4fxdnghvnn6eekrnc6w2gn5v46uqw3h5str4tt4jt75ksgmwjxr</td></tr>
+  <tr><td>Script hash</td><td class="mono">ea933668bb273d67361cf1a72913a32bae01d1bd20b1d56bac97ea5a</td></tr>
+  <tr><td>Reference-script UTxO</td><td class="mono">55b78b9cd90bfc68595af9231a527713135f1ddccd0a835c1cf4bb72ab94c5d7#0</td></tr>
+  <tr><td>Live e2e</td><td class="mono">create f7d6b295… · attest 14f415ae… · settle 4182a24b… · refund a2201395…</td></tr>
+</table>
+
+<h2>Roadmap</h2>
+<ul>
+  <li><b>Now:</b> escrow + attestation rail, SDK, frontend, preprod live.</li>
+  <li><b>Next:</b> treasury-fee output convention + attestor registry; multi-asset vaults (native
+    tokens) — the validator is asset-agnostic already.</li>
+  <li><b>Then:</b> commit–reveal sealed-bid auctions settling through the same rail; vesting
+    schedules via contracts-library's <code>linear_vesting</code> lifecycle.</li>
+</ul>
+
+<p class="small">Repo: github.com/sneldao/proofrail · Team: ProofRail · All code, spec and tests in the
+public repository; validator is live on Cardano preprod.</p>
+
+</body>
+</html>
