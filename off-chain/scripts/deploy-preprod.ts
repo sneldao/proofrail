@@ -68,7 +68,7 @@ async function main() {
     [
       output({
         address: changeAddress,
-        value: { lovelace: 5_000_000n },
+        value: { lovelace: 10_000_000n },
         scriptRef: { version: LANGUAGE_VERSION, code: escrow },
         label: "script-ref",
       }),

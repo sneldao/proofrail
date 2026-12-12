@@ -113,7 +113,7 @@ npm run dev                  # builds ../off-chain, then vite on :5173
 | Off-chain builders (MeshJS) + unit tests | Done |
 | Devnet e2e (create → attest → settle → refund) | Done — `just test-integration` green |
 | Frontend (preprod) | Done — `frontend/`, `npm run dev` |
-| Preprod deployment | _pending — addresses below_ |
+| Preprod deployment | Done — see table below |
 
 ## Preprod deployment
 
@@ -123,9 +123,10 @@ so the "policy ID" surface is just the validator's script identity:
 
 | Item | Value |
 |---|---|
-| Script address | _pending deployment_ |
-| Script hash | _pending deployment_ |
-| Reference-script UTxO | _pending deployment_ |
+| Script address | `addr_test1wr4fxdnghvnn6eekrnc6w2gn5v46uqw3h5str4tt4jt75ksgmwjxr` |
+| Script hash | `ea933668bb273d67361cf1a72913a32bae01d1bd20b1d56bac97ea5a` |
+| Reference-script UTxO | `55b78b9cd90bfc68595af9231a527713135f1ddccd0a835c1cf4bb72ab94c5d7#0` |
+| Deployment tx | https://preprod.cardanoscan.io/transaction/55b78b9cd90bfc68595af9231a527713135f1ddccd0a835c1cf4bb72ab94c5d7 |
 | Plutus version | V3 |
 | Blueprint | `blueprint/plutus.json` (CIP-57) |
 
