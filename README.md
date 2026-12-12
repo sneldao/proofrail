@@ -114,6 +114,7 @@ npm run dev                  # builds ../off-chain, then vite on :5173
 | Devnet e2e (create → attest → settle → refund) | Done — `just test-integration` green |
 | Frontend (preprod) | Done — `frontend/`, `npm run dev` |
 | Preprod deployment | Done — see table below |
+| Preprod e2e (create → attest → settle → refund) | Done — `npx tsx scripts/e2e-preprod.ts`, 5 txs confirmed |
 
 ## Preprod deployment
 
