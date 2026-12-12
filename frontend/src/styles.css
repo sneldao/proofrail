@@ -121,11 +121,17 @@ body {
    ========================================================================== */
 
 .masthead {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 2rem;
+  align-items: center;
   padding: 2.6rem 0 0;
   border-bottom: 3px double var(--ink);
-  padding-bottom: 1.4rem;
-  margin-bottom: 2.2rem;
+  padding-bottom: 1.6rem;
+  margin-bottom: 0;
 }
+
+.masthead-main { min-width: 0; }
 
 .masthead-kicker {
   display: flex;
@@ -139,6 +145,138 @@ body {
   margin-bottom: 1.1rem;
 }
 .masthead-kicker .reg { color: var(--signal); }
+.kicker-clock { color: var(--ink); font-weight: 500; }
+
+/* ---------- hero specimen seal ---------- */
+
+.hero-art {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .9rem;
+  padding-right: 1rem;
+}
+.hero-seal {
+  position: relative;
+  width: 280px;
+  height: 280px;
+  display: grid;
+  place-items: center;
+}
+.seal-rotor {
+  display: inline-block;
+  transform-origin: 50% 50%;
+  animation: seal-spin 110s linear infinite;
+}
+.seal-rotor-lg { animation-duration: 140s; }
+@keyframes seal-spin { to { transform: rotate(360deg); } }
+
+.hero-seal-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px dashed rgba(44, 36, 27, 0.4);
+}
+.hero-seal-ring.r1 {
+  inset: -14px;
+  border-color: rgba(178, 60, 23, 0.45);
+  animation: seal-spin 90s linear infinite reverse;
+}
+.hero-seal-ring.r2 {
+  inset: -30px;
+  border-style: dotted;
+  border-color: rgba(44, 36, 27, 0.3);
+  animation: seal-spin 160s linear infinite;
+}
+.hero-seal-ring::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  background: var(--signal);
+  transform: rotate(45deg);
+}
+.r2::before { background: var(--ink); }
+
+.hero-art-caption {
+  font-size: .68rem;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.7;
+  margin: 0;
+}
+.hero-art-caption .mono { letter-spacing: .1em; }
+
+/* ---------- ticker tape ---------- */
+
+.ticker {
+  overflow: hidden;
+  border-bottom: 1px solid var(--rule);
+  padding: .5rem 0;
+  margin-bottom: 2.2rem;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+.ticker-track {
+  display: flex;
+  width: max-content;
+  animation: ticker-scroll 36s linear infinite;
+}
+.ticker:hover .ticker-track { animation-play-state: paused; }
+@keyframes ticker-scroll { to { transform: translateX(-50%); } }
+.ticker-item {
+  font-size: .68rem;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--body);
+  white-space: nowrap;
+  padding-right: 2.4rem;
+}
+.ticker-sep { color: var(--signal); margin-left: 2.4rem; font-size: .5rem; vertical-align: 1px; }
+
+/* ---------- stamps ---------- */
+
+.stamp {
+  display: inline-block;
+  font-size: .72rem;
+  font-weight: 600;
+  letter-spacing: .18em;
+  padding: .3rem .7rem .28rem;
+  border: 2px solid currentColor;
+  outline: 1px solid currentColor;
+  outline-offset: 2.5px;
+  border-radius: 2px;
+  transform: rotate(-2.5deg);
+  mix-blend-mode: multiply;
+  white-space: nowrap;
+}
+.stamp-open { color: var(--ochre); }
+.stamp-proof { color: var(--proof); transform: rotate(1.8deg); }
+.stamp-expired { color: var(--expired); transform: rotate(-1.2deg); }
+
+/* ---------- route scene (scroll-scrubbed) ---------- */
+
+.route-scene { position: relative; }
+.route-progress {
+  height: 3px;
+  background: var(--rule-soft);
+  border-radius: 2px;
+  margin: 0 0 1.6rem;
+  overflow: hidden;
+}
+.route-progress-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--signal);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+.line-cell { transition: none; }
 
 .wordmark {
   font-family: var(--serif);
@@ -148,6 +286,7 @@ body {
   line-height: 0.95;
   margin: 0;
 }
+.wm-char { display: inline-block; will-change: transform; }
 .wordmark-rail {
   font-style: italic;
   font-weight: 480;
@@ -394,6 +533,23 @@ button.ghost:hover:not(:disabled) { color: var(--ink); border-color: var(--ink);
 .consist.expired::before { background: var(--expired); }
 .consist.expired { border-color: #c9a06a; }
 
+/* punched-ticket perforation along the left edge */
+.consist::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 16px;
+  bottom: 16px;
+  width: 9px;
+  background: radial-gradient(
+    circle at 0 7px,
+    var(--paper) 4.5px,
+    transparent 5px
+  );
+  background-size: 9px 14px;
+  background-repeat: repeat-y;
+}
+
 .consist-enter { animation: consist-in .7s cubic-bezier(.22,.9,.3,1) both; }
 @keyframes consist-in {
   from { opacity: 0; transform: translateY(18px); }
@@ -422,16 +578,7 @@ button.ghost:hover:not(:disabled) { color: var(--ink); border-color: var(--ink);
 }
 .consist-sub .mono { color: var(--ink); }
 
-.status {
-  margin-left: auto;
-  font-size: 1.02rem;
-  font-weight: 600;
-  letter-spacing: .16em;
-  white-space: nowrap;
-}
-.st-open { color: var(--ochre); }
-.st-proof { color: var(--proof); }
-.st-expired { color: var(--expired); }
+.status { margin-left: auto; }
 
 /* ---------- rail — the track diagram ---------- */
 
@@ -705,19 +852,24 @@ code { color: var(--signal); font-size: .92em; }
 /* entrance choreography — GSAP drives .reveal; cards self-stagger */
 .reveal { opacity: 0; }
 
+@media (max-width: 860px) {
+  .masthead { grid-template-columns: 1fr; }
+  .hero-art { order: -1; }
+  .hero-seal { width: 200px; height: 200px; }
+  .hero-seal-ring.r2 { display: none; }
+}
+
 @media (max-width: 640px) {
   .sheet { margin: 0; border-radius: 0; }
   .sheet::before, .sheet::after { display: none; }
-  .status { font-size: .68rem; letter-spacing: .1em; }
-  .line-grid { grid-template-columns: 1fr; }
-  .line-cell { border-right: none; border-bottom: 1px solid var(--rule-soft); }
-  .line-cell:last-child { border-bottom: none; }
   .instrument-grid { grid-template-columns: 1fr; }
   .consist-top { flex-wrap: wrap; }
+  .masthead-kicker { flex-wrap: wrap; }
 }
 
 /* respect reduced motion — settled states render immediately */
 @media (prefers-reduced-motion: reduce) {
   .consist-enter { animation: none; }
   .reveal { opacity: 1 !important; transform: none !important; }
+  .seal-rotor, .hero-seal-ring, .ticker-track { animation: none; }
 }

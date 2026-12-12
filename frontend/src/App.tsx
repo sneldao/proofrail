@@ -21,8 +21,9 @@ import {
   type PublicEscrow,
 } from "./read";
 import { Rail, countdown } from "./rail";
-import { ScrambleText } from "./scramble";
 import { Seal } from "./seal";
+import { Stamp } from "./stamp";
+import { Ticker } from "./ticker";
 
 type Row = PublicEscrow & { proofs: Set<string> };
 
@@ -41,6 +42,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
+  const [tip, setTip] = useState<{ height: number; time: number } | null>(null);
 
   // New-escrow form
   const [subjectId, setSubjectId] = useState("");
@@ -74,6 +76,20 @@ export default function App() {
     const iv = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(iv);
   }, []);
+
+  // Live chain tip for the ticker — refreshed every 30s.
+  useEffect(() => {
+    const p = providerRef.current;
+    if (!p) return;
+    let dead = false;
+    const pull = () =>
+      (p.fetchLatestBlock?.() ?? Promise.resolve(null))
+        .then((b) => { if (!dead && b) setTip({ height: b.height ?? 0, time: b.time }); })
+        .catch(() => {});
+    void pull();
+    const iv = window.setInterval(pull, 30_000);
+    return () => { dead = true; window.clearInterval(iv); };
+  }, [provider]);
 
   const refresh = useCallback(async () => {
     const p = providerRef.current;
@@ -213,55 +229,92 @@ export default function App() {
 
   const scriptAddress = provider ? escrowScriptAddress(provider) : "";
 
+  const vaulted = rows.reduce((acc, r) => {
+    const v = r.utxo.output.amount.find((a) => a.unit === "lovelace");
+    return acc + (v ? Number(v.quantity) : 0);
+  }, 0);
+  const tickerItems = [
+    "PREPROD · CARDANO",
+    tip ? `TIP ${tip.height.toLocaleString()}` : "",
+    tip ? `BLOCK ${new Date(tip.time * 1000).toISOString().slice(11, 19)} UTC` : "",
+    `CONSISTS ${rows.length}`,
+    `VAULTED ${(vaulted / 1e6).toFixed(2)} ADA`,
+    scriptAddress ? `SCRIPT ${short(scriptAddress, 10)}` : "",
+  ].filter(Boolean) as string[];
+
   return (
     <>
       <Guilloche />
       <main className="sheet">
       <header className="masthead">
-        <div className="masthead-kicker">
-          <span>Cardano · eUTXO settlement instrument</span>
-          <span className="reg">Ledger Nº 001 — Preprod</span>
-        </div>
-        <h1 className="wordmark">
-          Proof<span className="wordmark-rail">Rail</span>
-        </h1>
-        <p className="wordmark-sub">attestation-gated conditional escrow</p>
-        <p className="tagline">
-          ADA locked in a vault pays out <em>only</em> when the attestor&rsquo;s
-          verdict is consumed in the same transaction — or refunds itself after
-          the deadline. <strong>The ledger is public; only the keys move the trains.</strong>
-        </p>
-        <div className="hero-actions">
-          {!wallet && (
-            <button className="connect-cta" onClick={connect} disabled={busy || !provider}>
-              {busy ? "Connecting…" : "Connect wallet to work the rail"}
-            </button>
-          )}
-          <span className="chip">PREPROD</span>
-          <span className="chip dim-chip" title={scriptAddress}>
-            script {short(scriptAddress, 10)}
-          </span>
-          <span className="chip live-chip">{rows.length} live</span>
-        </div>
-        {wallet && (
-          <div className="wallet-bar">
-            <Seal seed={wallet.address} size={34} />
-            <div>
-              <div className="wallet-name">{wallet.name}</div>
-              <code className="wallet-addr">{wallet.address}</code>
-            </div>
-            <span className="chip">sponsor · attestor · beneficiary</span>
+        <div className="masthead-main">
+          <div className="masthead-kicker">
+            <span>Cardano · eUTXO settlement instrument</span>
+            <span className="kicker-clock">
+              LEDGER {new Date(now).toISOString().slice(11, 19)} UTC
+            </span>
+            <span className="reg">Ledger Nº 001 — Preprod</span>
           </div>
-        )}
-        {error && <div className="error">{error}</div>}
+          <h1 className="wordmark">
+            Proof<span className="wordmark-rail">Rail</span>
+          </h1>
+          <p className="wordmark-sub">attestation-gated conditional escrow</p>
+          <p className="tagline">
+            ADA locked in a vault pays out <em>only</em> when the attestor&rsquo;s
+            verdict is consumed in the same transaction — or refunds itself after
+            the deadline. <strong>The ledger is public; only the keys move the trains.</strong>
+          </p>
+          <div className="hero-actions">
+            {!wallet && (
+              <button className="connect-cta" onClick={connect} disabled={busy || !provider}>
+                {busy ? "Connecting…" : "Connect wallet to work the rail"}
+              </button>
+            )}
+            <span className="chip">PREPROD</span>
+            <span className="chip dim-chip" title={scriptAddress}>
+              script {short(scriptAddress, 10)}
+            </span>
+            <span className="chip live-chip">{rows.length} live</span>
+          </div>
+          {wallet && (
+            <div className="wallet-bar">
+              <Seal seed={wallet.address} size={34} />
+              <div>
+                <div className="wallet-name">{wallet.name}</div>
+                <code className="wallet-addr">{wallet.address}</code>
+              </div>
+              <span className="chip">sponsor · attestor · beneficiary</span>
+            </div>
+          )}
+          {error && <div className="error">{error}</div>}
+        </div>
+        <div className="hero-art" aria-hidden>
+          <div className="hero-seal">
+            <span className="seal-rotor seal-rotor-lg">
+              <Seal seed="proofrail-master-seal" size={280} />
+            </span>
+            <span className="hero-seal-ring r1" />
+            <span className="hero-seal-ring r2" />
+          </div>
+          <p className="hero-art-caption">
+            specimen seal — every escrow mints its own<br />
+            <span className="mono">guilloché · seed-derived</span>
+          </p>
+        </div>
       </header>
+
+      <Ticker items={tickerItems} />
 
       <section>
         <div className="section-head reveal">
           <span className="section-kicker">§ The mechanism</span>
           <h2 className="section-title">How a consist moves</h2>
         </div>
-        <div className="line-grid reveal">
+        <div className="route-scene">
+          <div className="route-progress" aria-hidden>
+            <div className="route-progress-fill" />
+          </div>
+          <div className="line-grid">
           <div className="line-cell">
             <span className="line-num">i.</span>
             <h3>Lock the vault</h3>
@@ -288,6 +341,7 @@ export default function App() {
               <em>in the same transaction</em>. Miss the deadline and
               anyone can send the vault home.
             </p>
+          </div>
           </div>
         </div>
       </section>
@@ -380,8 +434,8 @@ function EscrowCard(props: {
   const { row, now } = props;
   const { datum, utxo, lockedAt, proofs } = row;
   const expired = datum.deadline <= now;
+  const state = expired ? "expired" : proofs.size > 0 ? "proof" : "open";
   const status = expired ? "REFUND DUE" : proofs.size > 0 ? "PROOF ABOARD" : "AWAITING PROOF";
-  const statusClass = expired ? "st-expired" : proofs.size > 0 ? "st-proof" : "st-open";
 
   const span = datum.deadline - lockedAt;
   const progress =
@@ -396,7 +450,9 @@ function EscrowCard(props: {
       style={{ animationDelay: `${props.index * 90}ms` }}
     >
       <div className="consist-top">
-        <Seal seed={`${datum.subjectId}:${utxo.input.txHash}`} size={58} tone={expired ? "var(--muted)" : "var(--signal)"} />
+        <span className="seal-rotor">
+          <Seal seed={`${datum.subjectId}:${utxo.input.txHash}`} size={58} tone={expired ? "var(--muted)" : "var(--signal)"} />
+        </span>
         <div className="consist-id">
           <h3>{datum.subjectId}</h3>
           <div className="consist-sub">
@@ -404,8 +460,8 @@ function EscrowCard(props: {
             <span className="mono dim">{utxoLabel(utxo)}</span>
           </div>
         </div>
-        <div className={`status ${statusClass}`}>
-          <ScrambleText text={status} />
+        <div className="status">
+          <Stamp text={status} state={state} />
         </div>
       </div>
 
