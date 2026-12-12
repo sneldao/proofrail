@@ -73,7 +73,7 @@ A local throwaway chain for development and integration tests. Its `dev` is a **
 
 ## The worked example
 
-Every generated project ships the **same** worked example — a **gift card**: a one-shot minting policy that mints a unique token gated by a specific UTxO, plus a `redeem` validator that releases a locked gift when the token is burned. On- and off-chain sides share the same parameter ABI through the blueprint, which is why the project builds and its tests pass out of the box. Use it as the template for real logic; replace it, don't accrete around it. Its human-readable specification, when present, is under [`spec/`](spec/).
+This project **replaced** the `cardano-init` gift-card worked example with its own protocol: the `escrow` spending validator in `on-chain/validators/escrow.ak` (attestation-gated conditional settlement) and the `EscrowContract` builders in `off-chain/src/contract.ts`. On- and off-chain sides share the same parameter ABI through the blueprint, which is why the project builds and its tests pass out of the box. Its human-readable specification is [`spec/proofrail.md`](spec/proofrail.md) — keep it in step with the code.
 
 ## Cardano knowledge: use cardano-dev-skills
 

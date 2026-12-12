@@ -1,34 +1,39 @@
 import {
-  applyParamsToScript,
-  builtinByteString,
-  BuiltinByteString,
   BuiltTx,
+  Data,
+  deserializeAddress,
   deserializeDatum,
-  Integer,
+  guard,
   IFetcher,
   ISubmitter,
-  List,
   mConStr0,
   mConStr1,
-  mint,
   NetworkInput,
+  networkConfig,
   output,
-  outputReference,
-  resolveScriptHash,
   spend,
   stringToHex,
+  timeAt,
   TxBuilder,
   TxWallet,
   UTxO,
+  validity,
 } from "@meshsdk/core";
 
 import { bundledBlueprint } from "./blueprint.generated.js";
 
-// Core, framework-agnostic bindings for the GiftCard contract. This module has
-// no Node-only dependencies (no `fs`), so it is safe to import in a browser
-// frontend as well as a backend. The on-chain blueprint is bundled in at build
-// time from ../blueprint/plutus.json (see scripts/bundle-blueprint.mjs), so the
-// contract always knows its validators — consumers never supply them.
+// Core, framework-agnostic bindings for the ProofRail escrow contract. This
+// module has no Node-only dependencies (no `fs`), so it is safe to import in a
+// browser frontend as well as a backend. The on-chain blueprint is bundled in
+// at build time from ../blueprint/plutus.json (see scripts/bundle-blueprint.mjs),
+// so the contract always knows its validators — consumers never supply them.
+//
+// See spec/proofrail.md for the protocol. In short: a sponsor locks a value
+// bundle at the `escrow` script address under an `EscrowDatum`. Before
+// `deadline`, the vault settles when the transaction also consumes exactly one
+// attestation UTxO — an output at the attestor's key address carrying
+// `AttestationDatum { subject_id, outcome, nonce }`. After `deadline`, anyone
+// may refund the vault to the sponsor.
 
 /** Plutus language version the on-chain validators are compiled to. */
 export const LANGUAGE_VERSION = "V3" as const;
@@ -43,36 +48,14 @@ export type Blueprint = {
   [key: string]: unknown;
 };
 
-/** The two compiled validators the GiftCard flow needs. */
-export type GiftCardValidators = {
-  /** Compiled code of the `gift_card` minting policy. */
-  giftCard: string;
-  /** Compiled code of the `redeem` spending validator. */
-  redeem: string;
-};
-
-/** A reference to the seed UTxO that parameterises a gift card. */
-export type SeedUtxo = {
-  txHash: string;
-  outputIndex: number;
-};
-
-/**
- * The parameterised scripts and derived identifiers for a single gift card.
- * Useful on a frontend to display the policy id / script address without
- * building a transaction.
- */
-export type GiftCardScripts = {
-  giftCardScript: string;
-  policyId: string;
-  redeemScript: string;
-  redeemAddress: string;
-  /** The full asset unit (policy id + hex token name) of the gift-card token. */
-  unit: string;
+/** The compiled escrow spending validator. */
+export type EscrowValidators = {
+  /** Compiled code of the `escrow` spending validator (`escrow.escrow.spend`). */
+  escrow: string;
 };
 
 // Aiken prefixes validator titles with their module name, e.g.
-// "giftcard.gift_card.mint". We match on the "<validator>.<purpose>" suffix so
+// "escrow.escrow.spend". We match on the "<validator>.<purpose>" suffix so
 // the lookup is independent of the module (file) name.
 export function findValidator(blueprint: Blueprint, suffix: string): string {
   const validator = blueprint.validators.find(
@@ -87,12 +70,9 @@ export function findValidator(blueprint: Blueprint, suffix: string): string {
   return validator.compiledCode;
 }
 
-/** Pull the gift_card (mint) and redeem (spend) validators out of a blueprint. */
-export function getGiftCardValidators(blueprint: Blueprint): GiftCardValidators {
-  return {
-    giftCard: findValidator(blueprint, "gift_card.mint"),
-    redeem: findValidator(blueprint, "redeem.spend"),
-  };
+/** Pull the escrow validator out of a blueprint. */
+export function getEscrowValidators(blueprint: Blueprint): EscrowValidators {
+  return { escrow: findValidator(blueprint, "escrow.spend") };
 }
 
 /** The blueprint inlined at build time, or null if none was bundled. */
@@ -104,150 +84,312 @@ export function hasBundledBlueprint(): boolean {
 }
 
 /**
- * The GiftCard validators bundled at build time. Throws if none was bundled —
+ * The escrow validators bundled at build time. Throws if none was bundled —
  * build the on-chain component and run the off-chain `just build`, or pass
- * `validators` to the contract explicitly.
+ * `script` to EscrowContract.
  */
-export function getBundledValidators(): GiftCardValidators {
+export function getBundledValidators(): EscrowValidators {
   if (bundledBlueprint === null) {
     throw new Error(
       "No blueprint was bundled into this build. Build the on-chain component " +
         "(its `just build` writes ../blueprint/plutus.json), then run the " +
-        "off-chain `just build`; or pass `validators` to GiftCardContract.",
+        "off-chain `just build`; or pass `validators` to EscrowContract.",
     );
   }
-  return getGiftCardValidators(bundledBlueprint);
+  return getEscrowValidators(bundledBlueprint);
 }
 
 /**
  * Where the contract reads the chain and sends transactions. Every Mesh
  * provider (BlockfrostProvider, YaciProvider, ...) is both.
  */
-export type GiftCardProvider = IFetcher & ISubmitter;
+export type EscrowProvider = IFetcher & ISubmitter;
 
 /**
- * The lovelace and assets to lock in a gift card, by unit (policy id + hex
- * asset name); amounts are bigint, e.g. `{ lovelace: 5_000_000n }`.
+ * A payment credential as it appears in datums: a verification-key hash or a
+ * script hash, as 56-char hex (28 bytes, blake2b-224).
  */
-export type GiftValue = { lovelace?: bigint } & Record<string, bigint>;
+export type CredentialInput =
+  | { type: "key"; hash: string }
+  | { type: "script"; hash: string };
 
-export type GiftCardContractInput = {
+/** One outcome → beneficiary mapping in an escrow's payout table. */
+export type PayoutInput = {
+  /** Outcome tag, utf-8; must match the attestation's `outcome` byte-for-byte. */
+  outcome: string;
+  beneficiary: CredentialInput;
+};
+
+/**
+ * The immutable `EscrowDatum` written when the vault is locked.
+ * See `on-chain/validators/escrow.ak` for the on-chain type.
+ */
+export type EscrowParams = {
+  /** Refund recipient credential (payment credential only is paid). */
+  sponsor: CredentialInput;
+  /** Verification-key hash (hex) allowed to issue attestations. */
+  attestor: string;
+  /** Identifier the attestation datum must name (utf-8). */
+  subjectId: string;
+  /** Outcome → beneficiary table. */
+  payouts: PayoutInput[];
+  /** POSIX milliseconds; settle needs validity entirely before, refund after. */
+  deadline: number;
+};
+
+/**
+ * The lovelace and assets to lock in an escrow, by unit (policy id + hex
+ * asset name, or "lovelace"); amounts are bigint, e.g. `{ lovelace: 5_000_000n }`.
+ */
+export type LockValue = { lovelace?: bigint } & Record<string, bigint>;
+
+/**
+ * The attestation a sponsor/relayer asks the attestor to publish: an output at
+ * the attestor's own address carrying `AttestationDatum`.
+ */
+export type AttestationParams = {
+  /** Bech32 address whose payment credential is the attestor's key. */
+  attestorAddress: string;
+  subjectId: string;
+  outcome: string;
+  /** Reserved for replay protection; v1 ignores it on-chain. */
+  nonce?: number;
+  /** Lovelace to attach (default 2 ADA — above min-UTxO for the small datum). */
+  lovelace?: bigint;
+};
+
+export type EscrowContractInput = {
   /**
    * Reads chain state (UTxOs, protocol parameters, cost models) and submits.
    * Give a MeshWallet the same provider object: its UTxO reads are cached for
    * 10 s, and a submit through this provider clears that cache.
    */
-  provider: GiftCardProvider;
+  provider: EscrowProvider;
   /**
    * The network transactions are built for: "preview", "preprod", "mainnet",
    * or a devnet's `customNetwork(...)`. Every address is checked against it.
    */
   network: NetworkInput;
   /**
-   * The wallet that pays, gets the change, and signs: a MeshWallet (backend)
-   * or a CIP-30 wallet API (frontend).
+   * The wallet that pays fees, gets the change, and signs: a MeshWallet
+   * (backend) or a CIP-30 wallet API (frontend).
    */
   wallet: TxWallet;
 };
 
-export class GiftCardContract {
-  private readonly provider: GiftCardProvider;
+// ---------------------------------------------------------------------------
+// Datum encoding (off-chain → Plutus Data, "Mesh" format)
+// ---------------------------------------------------------------------------
+//
+// Aiken encodes single-constructor records as `Constr(0, fields…)`, `ByteArray`
+// as `Bytes`, `Int` as `Integer`, `List` as `List`, and `Credential` as
+// `Constr(0, [Bytes])` / `Constr(1, [Bytes])` for key/script. Mesh's `Data`
+// format mirrors this: `{ alternative, fields }` for constructors, arrays for
+// lists, numbers/bigints for integers, and strings for bytes — with the caveat
+// that a string that looks like hex is hex-decoded, so all utf-8 text fields
+// are passed through `stringToHex` first (hashes are already hex and pass
+// through unchanged, decoding to the same bytes).
+
+/** utf-8 text → the hex string Mesh decodes back to those exact bytes. */
+const text = (s: string) => stringToHex(s);
+
+/** Encode a `Credential` datum field. */
+export function credentialToData(cred: CredentialInput): Data {
+  return cred.type === "key"
+    ? { alternative: 0, fields: [cred.hash] }
+    : { alternative: 1, fields: [cred.hash] };
+}
+
+/** Encode an `EscrowDatum` as inline-datum `Data`. */
+export function escrowDatumToData(params: EscrowParams): Data {
+  return {
+    alternative: 0,
+    fields: [
+      credentialToData(params.sponsor),
+      params.attestor,
+      text(params.subjectId),
+      params.payouts.map((p) => ({
+        alternative: 0,
+        fields: [text(p.outcome), credentialToData(p.beneficiary)],
+      })),
+      params.deadline,
+    ],
+  };
+}
+
+/** Encode an `AttestationDatum` as inline-datum `Data`. */
+export function attestationDatumToData(
+  subjectId: string,
+  outcome: string,
+  nonce = 0,
+): Data {
+  return {
+    alternative: 0,
+    fields: [text(subjectId), text(outcome), nonce],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Datum decoding (for previews and pre-build validation)
+// ---------------------------------------------------------------------------
+
+type MeshConstr = { constructor: bigint; fields: unknown[] };
+type MeshBytes = { bytes: string };
+type MeshInt = { int: bigint };
+type MeshList = { list: unknown[] };
+
+const isConstr = (v: unknown): v is MeshConstr =>
+  typeof v === "object" &&
+  v !== null &&
+  "constructor" in v &&
+  "fields" in v &&
+  Array.isArray((v as MeshConstr).fields);
+const isBytes = (v: unknown): v is MeshBytes =>
+  typeof v === "object" && v !== null && "bytes" in v;
+const isInt = (v: unknown): v is MeshInt =>
+  typeof v === "object" && v !== null && "int" in v;
+const isList = (v: unknown): v is MeshList =>
+  typeof v === "object" && v !== null && "list" in v && Array.isArray((v as MeshList).list);
+
+export type DecodedCredential =
+  | { type: "key"; hash: string }
+  | { type: "script"; hash: string };
+
+export type DecodedPayout = { outcome: string; beneficiary: DecodedCredential };
+
+export type DecodedEscrowDatum = {
+  sponsor: DecodedCredential;
+  attestor: string;
+  subjectId: string;
+  payouts: DecodedPayout[];
+  /** POSIX milliseconds. */
+  deadline: number;
+};
+
+function decodeCredential(v: unknown): DecodedCredential | undefined {
+  if (!isConstr(v) || v.fields.length !== 1 || !isBytes(v.fields[0])) {
+    return undefined;
+  }
+  const hash = v.fields[0].bytes;
+  if (v.constructor === 0n) return { type: "key", hash };
+  if (v.constructor === 1n) return { type: "script", hash };
+  return undefined;
+}
+
+const utf8 = (hex: string) => Buffer.from(hex, "hex").toString("utf8");
+
+/**
+ * Decode the `EscrowDatum` inline datum of an escrow UTxO, or undefined when
+ * the UTxO carries none or it is not the expected shape.
+ */
+export function decodeEscrowDatum(utxo: UTxO): DecodedEscrowDatum | undefined {
+  if (utxo.output.plutusData === undefined) return undefined;
+  const d = deserializeDatum<unknown>(utxo.output.plutusData);
+  if (!isConstr(d) || d.constructor !== 0n || d.fields.length !== 5) {
+    return undefined;
+  }
+  const [sponsorD, attestorD, subjectD, payoutsD, deadlineD] = d.fields;
+  const sponsor = decodeCredential(sponsorD);
+  const attestor = isBytes(attestorD) ? attestorD.bytes : undefined;
+  const subjectId = isBytes(subjectD) ? utf8(subjectD.bytes) : undefined;
+  const deadline = isInt(deadlineD) ? Number(deadlineD.int) : undefined;
+  if (!sponsor || !attestor || subjectId === undefined || deadline === undefined) {
+    return undefined;
+  }
+  if (!isList(payoutsD)) return undefined;
+  const payouts: DecodedPayout[] = [];
+  for (const p of payoutsD.list) {
+    if (!isConstr(p) || p.constructor !== 0n || p.fields.length !== 2) {
+      return undefined;
+    }
+    const [outcomeD, beneficiaryD] = p.fields;
+    const beneficiary = decodeCredential(beneficiaryD);
+    if (!isBytes(outcomeD) || !beneficiary) return undefined;
+    payouts.push({ outcome: utf8(outcomeD.bytes), beneficiary });
+  }
+  return { sponsor, attestor, subjectId, payouts, deadline };
+}
+
+/**
+ * The payment credential of a bech32 address: `{ type: "key", hash }` for a
+ * key-locked payment part, `{ type: "script", hash }` for a script-locked
+ * one, undefined for addresses without a payment credential (e.g. reward
+ * addresses) or unparseable input.
+ */
+export function addressCredential(address: string): DecodedCredential | undefined {
+  try {
+    const d = deserializeAddress(address);
+    if (typeof d.pubKeyHash === "string" && d.pubKeyHash.length > 0) {
+      return { type: "key", hash: d.pubKeyHash };
+    }
+    if (typeof d.scriptHash === "string" && d.scriptHash.length > 0) {
+      return { type: "script", hash: d.scriptHash };
+    }
+  } catch {
+    // fall through
+  }
+  return undefined;
+}
+
+const sameCredential = (a: DecodedCredential, b: CredentialInput | DecodedCredential) =>
+  a.type === b.type && a.hash === b.hash;
+
+/** The full `Asset[]` amount of a UTxO, as the `value` input `output()` takes. */
+function utxoValue(utxo: UTxO): Record<string, bigint> {
+  const value: Record<string, bigint> = {};
+  for (const asset of utxo.output.amount) {
+    value[asset.unit] = BigInt(asset.quantity);
+  }
+  return value;
+}
+
+export class EscrowContract {
+  private readonly provider: EscrowProvider;
+  private readonly network: NetworkInput;
   private readonly wallet: TxWallet;
   private readonly builder: TxBuilder;
-  private readonly giftCardCompiledCode: string;
-  private readonly redeemCompiledCode: string;
+  private readonly escrowCompiledCode: string;
 
-  constructor(input: GiftCardContractInput) {
+  constructor(input: EscrowContractInput) {
     this.provider = input.provider;
+    this.network = input.network;
     this.wallet = input.wallet;
     // One builder builds every transaction. It reads protocol parameters and
     // cost models from the provider, and works out the scripts' execution
     // units with Mesh's local evaluator: no provider evaluation endpoint needed.
     this.builder = new TxBuilder({ network: input.network, provider: input.provider });
-    const validators = getBundledValidators();
-    this.giftCardCompiledCode = validators.giftCard;
-    this.redeemCompiledCode = validators.redeem;
-  }
-
-  /** Apply the (token name, seed UTxO) parameters to the one-shot mint policy. */
-  private giftCardCbor(
-    tokenNameHex: string,
-    utxoTxHash: string,
-    utxoTxId: number,
-  ): string {
-    return applyParamsToScript(
-      this.giftCardCompiledCode,
-      [builtinByteString(tokenNameHex), outputReference(utxoTxHash, utxoTxId)],
-      "JSON",
-    );
-  }
-
-  /** Apply the (token name, policy id) parameters to the redeem spend script. */
-  private redeemCbor(tokenNameHex: string, policyId: string): string {
-    return applyParamsToScript(this.redeemCompiledCode, [tokenNameHex, policyId]);
+    this.escrowCompiledCode = getBundledValidators().escrow;
   }
 
   /**
-   * Derive the parameterised scripts, policy id, and redeem address for a gift
-   * card seeded by `seedUtxo`. Pure: no wallet or network access, so it is safe
-   * to call from a frontend to preview an address.
+   * The script address every escrow vault sits at. The escrow validator is
+   * not parameterised — all state lives in the datum — so this is a single
+   * address for the whole deployment.
    */
-  getScripts(tokenName: string, seedUtxo: SeedUtxo): GiftCardScripts {
-    const tokenNameHex = stringToHex(tokenName);
-    const giftCardScript = this.giftCardCbor(
-      tokenNameHex,
-      seedUtxo.txHash,
-      seedUtxo.outputIndex,
-    );
-    const policyId = resolveScriptHash(giftCardScript, LANGUAGE_VERSION);
-    const redeemScript = this.redeemCbor(tokenNameHex, policyId);
-    return {
-      giftCardScript,
-      policyId,
-      redeemScript,
-      redeemAddress: this.builder.scriptAddress({
-        code: redeemScript,
-        version: LANGUAGE_VERSION,
-      }),
-      unit: policyId + tokenNameHex,
-    };
+  getEscrowAddress(): string {
+    return this.builder.scriptAddress({
+      code: this.escrowCompiledCode,
+      version: LANGUAGE_VERSION,
+    });
   }
 
   /**
-   * Build a transaction that mints a unique gift-card token and locks
-   * `giftValue` at the redeem script address. Returns the built, UNSIGNED
-   * transaction: `await built.sign()` then `await built.submit()` (the wallet
-   * signs), or hand `built.tx` to your own signer.
+   * Build a transaction that locks `value` at the escrow script address under
+   * `params`' `EscrowDatum`. Returns the built, UNSIGNED transaction:
+   * `await built.sign()` then `await built.submit()` (the wallet signs), or
+   * hand `built.tx` to your own signer.
    */
-  createGiftCard = async (
-    tokenName: string,
-    giftValue: GiftValue,
+  createEscrow = async (
+    params: EscrowParams,
+    value: LockValue,
   ): Promise<BuiltTx> => {
-    // The one-shot policy is parameterised by a UTxO the transaction spends,
-    // so the token can never be minted again: take one of the wallet's.
-    const { utxos } = await this.builder.readPayer(this.wallet);
-    const seed = utxos[0];
-    if (seed === undefined) throw new Error("No UTxOs found in wallet");
-    const tokenNameHex = stringToHex(tokenName);
-    const { giftCardScript, redeemAddress, unit } = this.getScripts(tokenName, seed);
-
     return this.builder.build(
       [
-        spend.pubKey({ utxo: seed, label: "seed" }),
-        mint.plutus({
-          script: { code: giftCardScript, version: LANGUAGE_VERSION },
-          redeemer: { data: mConStr0([]) },
-          assets: { [tokenNameHex]: 1n },
-        }),
         output({
-          address: redeemAddress,
-          value: { ...giftValue, [unit]: 1n },
-          // The redeem side re-derives the scripts from this datum.
-          datum: {
-            type: "inline",
-            data: [seed.txHash, seed.outputIndex, tokenNameHex],
-          },
-          label: "giftCard",
+          address: this.getEscrowAddress(),
+          value,
+          datum: { type: "inline", data: escrowDatumToData(params) },
+          label: "escrow",
         }),
       ],
       { payer: this.wallet },
@@ -255,47 +397,207 @@ export class GiftCardContract {
   };
 
   /**
-   * Build a transaction that burns a gift-card token and releases the locked
-   * assets to the wallet. `giftCardUtxo` is the UTxO sitting at the redeem
-   * script address (see `getGiftCardUtxo`). Returns the built, UNSIGNED
-   * transaction, as `createGiftCard` does.
+   * Build a transaction that creates the attestation UTxO: a small output at
+   * `attestorAddress` carrying `AttestationDatum { subjectId, outcome, nonce }`.
+   * Anyone may create it — only the attestor's signature can later spend it,
+   * which is what makes the attestation authoritative. Returns the built,
+   * UNSIGNED transaction.
    */
-  redeemGiftCard = async (giftCardUtxo: UTxO): Promise<BuiltTx> => {
-    const inlineDatum = deserializeDatum<List>(
-      giftCardUtxo.output.plutusData!,
-    ).list;
-    const paramTxHash = (inlineDatum[0] as BuiltinByteString).bytes;
-    const paramTxId = Number((inlineDatum[1] as Integer).int);
-    const tokenNameHex = (inlineDatum[2] as BuiltinByteString).bytes;
+  issueAttestation = async (params: AttestationParams): Promise<BuiltTx> => {
+    return this.builder.build(
+      [
+        output({
+          address: params.attestorAddress,
+          value: { lovelace: params.lovelace ?? 2_000_000n },
+          datum: {
+            type: "inline",
+            data: attestationDatumToData(
+              params.subjectId,
+              params.outcome,
+              params.nonce ?? 0,
+            ),
+          },
+          label: "attestation",
+        }),
+      ],
+      { payer: this.wallet },
+    );
+  };
 
-    const giftCardScript = this.giftCardCbor(tokenNameHex, paramTxHash, paramTxId);
-    const policyId = resolveScriptHash(giftCardScript, LANGUAGE_VERSION);
-    const redeemScript = this.redeemCbor(tokenNameHex, policyId);
+  /**
+   * Find the attestation UTxO an attestor published: an output at
+   * `attestorAddress` whose inline datum is `AttestationDatum` naming
+   * `subjectId` with `outcome`. Returns the first match.
+   */
+  findAttestationUtxo = async (
+    attestorAddress: string,
+    subjectId: string,
+    outcome: string,
+  ): Promise<UTxO | undefined> => {
+    const utxos = await this.provider.fetchAddressUTxOs(attestorAddress);
+    return utxos.find((u) => {
+      if (u.output.address !== attestorAddress || u.output.plutusData === undefined) {
+        return false;
+      }
+      const d = deserializeDatum<unknown>(u.output.plutusData);
+      if (!isConstr(d) || d.constructor !== 0n || d.fields.length !== 3) {
+        return false;
+      }
+      const [subjectD, outcomeD] = d.fields;
+      return (
+        isBytes(subjectD) &&
+        isBytes(outcomeD) &&
+        utf8(subjectD.bytes) === subjectId &&
+        utf8(outcomeD.bytes) === outcome
+      );
+    });
+  };
+
+  /**
+   * Build a `Settle` transaction: spends `escrowUtxo` and consumes
+   * `attestationUtxo` in the same transaction, paying the whole vault to the
+   * beneficiary mapped to `outcome` at `payoutAddress`.
+   *
+   * Validity is set to end just before the escrow's `deadline` (decoded from
+   * the UTxO's datum), matching the validator's `is_entirely_before` check.
+   *
+   * `payoutAddress` must be a key/script address whose payment credential is
+   * the `beneficiary` of the `outcome` entry in the escrow datum — verified
+   * here so obvious mistakes fail before submission. The transaction must be
+   * signed by the attestor's key as well as the payer's:
+   * `await built.sign({ signers: [payerWallet, attestorWallet] })`.
+   */
+  settleEscrow = async (input: {
+    escrowUtxo: UTxO;
+    attestationUtxo: UTxO;
+    outcome: string;
+    payoutAddress: string;
+  }): Promise<BuiltTx> => {
+    const { escrowUtxo, attestationUtxo, outcome, payoutAddress } = input;
+
+    const datum = decodeEscrowDatum(escrowUtxo);
+    if (datum === undefined) {
+      throw new Error("escrowUtxo does not carry a decodable EscrowDatum");
+    }
+    if (escrowUtxo.output.address !== this.getEscrowAddress()) {
+      throw new Error("escrowUtxo is not at the escrow script address");
+    }
+    const payout = datum.payouts.find((p) => p.outcome === outcome);
+    if (payout === undefined) {
+      throw new Error(`no payout entry for outcome "${outcome}"`);
+    }
+    const payoutCred = addressCredential(payoutAddress);
+    if (payoutCred === undefined || !sameCredential(payoutCred, payout.beneficiary)) {
+      throw new Error(
+        `payoutAddress payment credential does not match the beneficiary of outcome "${outcome}"`,
+      );
+    }
+    const attestationCred = addressCredential(attestationUtxo.output.address);
+    if (
+      attestationCred === undefined ||
+      attestationCred.type !== "key" ||
+      attestationCred.hash !== datum.attestor
+    ) {
+      throw new Error(
+        "attestationUtxo is not at the attestor's key address for this escrow",
+      );
+    }
 
     return this.builder.build(
       [
         spend.plutus({
-          utxo: giftCardUtxo,
-          script: { code: redeemScript, version: LANGUAGE_VERSION },
-          redeemer: { data: "" },
-          label: "giftCard",
+          utxo: escrowUtxo,
+          script: { code: this.escrowCompiledCode, version: LANGUAGE_VERSION },
+          redeemer: { data: mConStr0([]) }, // EscrowRedeemer.Settle
+          label: "escrow",
         }),
-        mint.plutus({
-          script: { code: giftCardScript, version: LANGUAGE_VERSION },
-          redeemer: { data: mConStr1([]) },
-          assets: { [tokenNameHex]: -1n },
+        spend.pubKey({ utxo: attestationUtxo, label: "attestation" }),
+        // `extra_signatories` only carries explicit required signers — the
+        // attestor's key must be declared (its signature is needed to spend
+        // the attestation UTxO anyway; this also satisfies the validator's
+        // `is_authorized` check).
+        guard.pubKey({ keyHash: datum.attestor, label: "attestor" }),
+        output({
+          address: payoutAddress,
+          value: utxoValue(escrowUtxo),
+          label: "payout",
         }),
+        validity({ until: await this.settleUntil(datum.deadline) }),
       ],
       { payer: this.wallet },
     );
   };
 
   /**
-   * Find the gift-card UTxO produced by a `createGiftCard` transaction: the
-   * output carrying an inline datum (the one locked at the redeem address).
+   * The `until` bound for a `Settle` validity interval: just before the
+   * deadline, but capped at the last slot of the current epoch. The validator
+   * only requires *some* validity range entirely before the deadline, and a
+   * shorter window is arguably better practice anyway. The cap matters on
+   * Yaci DevKit: its node runs with a degenerate hard-fork history and
+   * refuses transactions whose validity slots translate outside the current
+   * epoch (`TimeTranslationPastHorizon`), while real networks translate any
+   * slot — there the cap is simply a tighter, harmless bound.
    */
-  getGiftCardUtxo = async (txHash: string): Promise<UTxO | undefined> => {
-    const utxos = await this.provider.fetchUTxOs(txHash);
-    return utxos.find((u) => u.output.plutusData !== undefined);
+  private async settleUntil(deadline: number): Promise<number> {
+    const until = deadline - 1;
+    const tip = await this.provider.fetchLatestBlock?.();
+    if (tip === undefined) return until;
+    const slot = Number(tip.slot);
+    if (!Number.isFinite(slot)) return until;
+    const epochLength = networkConfig(this.network).slotConfig.epochLength;
+    if (!Number.isFinite(epochLength) || epochLength <= 0) return until;
+    const epochEndExclusive = (Math.floor(slot / epochLength) + 1) * epochLength;
+    return Math.min(until, timeAt(this.network, epochEndExclusive - 1));
+  }
+
+  /**
+   * Build a `Refund` transaction: after the deadline, pays the whole vault
+   * back to `refundAddress`, whose payment credential must be the escrow
+   * datum's `sponsor`. Permissionless — any payer may submit; the sponsor
+   * need not sign. Validity starts just after the deadline.
+   */
+  refundEscrow = async (input: {
+    escrowUtxo: UTxO;
+    refundAddress: string;
+  }): Promise<BuiltTx> => {
+    const { escrowUtxo, refundAddress } = input;
+
+    const datum = decodeEscrowDatum(escrowUtxo);
+    if (datum === undefined) {
+      throw new Error("escrowUtxo does not carry a decodable EscrowDatum");
+    }
+    const sponsorCred = addressCredential(refundAddress);
+    if (sponsorCred === undefined || !sameCredential(sponsorCred, datum.sponsor)) {
+      throw new Error(
+        "refundAddress payment credential does not match the escrow sponsor",
+      );
+    }
+
+    return this.builder.build(
+      [
+        spend.plutus({
+          utxo: escrowUtxo,
+          script: { code: this.escrowCompiledCode, version: LANGUAGE_VERSION },
+          redeemer: { data: mConStr1([]) }, // EscrowRedeemer.Refund
+          label: "escrow",
+        }),
+        output({
+          address: refundAddress,
+          value: utxoValue(escrowUtxo),
+          label: "refund",
+        }),
+        validity({ from: datum.deadline + 1 }),
+      ],
+      { payer: this.wallet },
+    );
+  };
+
+  /**
+   * Find escrow vault UTxOs: outputs at the escrow script address carrying
+   * an inline datum.
+   */
+  getEscrowUtxos = async (): Promise<UTxO[]> => {
+    const utxos = await this.provider.fetchAddressUTxOs(this.getEscrowAddress());
+    return utxos.filter((u) => u.output.plutusData !== undefined);
   };
 }

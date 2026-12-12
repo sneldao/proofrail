@@ -23,5 +23,3 @@ against: if the code and the spec disagree, one of them is wrong.
 
 - [`proofrail.md`](proofrail.md): the ProofRail protocol — attestation-gated
   conditional escrow. This is the project's own specification.
-- [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
-  generated project. It is unrelated scaffold baseline, kept for reference.

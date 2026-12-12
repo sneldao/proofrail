@@ -18,8 +18,8 @@ The escrow can leave its UTxO in exactly two ways:
 
 1. **`Settle`** — the attestor co-signs a transaction that consumes a fresh
    attestation UTxO naming this escrow and a valid outcome. The vault pays
-   out according to the outcome's payout entry and is consumed. Settlement
-   is permissionless to *trigger* but impossible without the attestor's
+   the matched beneficiary in full and is consumed. Settlement is
+   permissionless to *trigger* but impossible without the attestor's
    signature and a correctly-formed attestation — the proof is the
    authority, not an operator's say-so.
 2. **`Refund`** — after `deadline`, anyone may consume the vault and return
@@ -37,18 +37,20 @@ proceeds — anywhere value should move only against a verifiable verdict.
 | Actor      | Role |
 |------------|------|
 | **Sponsor** | Creates the escrow: funds the vault and fixes the datum (payout table, attestor, subject, deadline). Cannot touch the funds before settlement or deadline. |
-| **Attestor** | The designated oracle/verifier. Issues attestation UTxOs and co-signs the settlement transaction. Identified by a `Credential` (public key key-hash for v1). |
-| **Beneficiary(s)** | Parties named in the payout table. Paid only via `Settle`. |
-| **Anyone** | May trigger `Refund` after `deadline`, and may submit the `Settle` transaction once the attestor has issued the attestation (the attestor's signature is still required). |
+| **Attestor** | The designated oracle/verifier. Publishes attestation UTxOs and co-signs the settlement transaction. v1: a single verification key (its hash is pinned in the datum). |
+| **Beneficiaries** | Parties named in the payout table. Paid only via `Settle`. |
+| **Anyone** | May trigger `Refund` after `deadline`, and may submit the `Settle` transaction once the attestor has published the attestation (the attestor's signature is still required). |
 
 ## Assets
 
 - **Vault**: an arbitrary value bundle (lovelace + native tokens) locked at
   the `escrow` script address with an inline datum.
-- **Attestation**: a UTxO locked at the attestor's payment credential
-  (their key-hash address) carrying an inline datum
-  `{ subject_id, outcome, nonce }`. Spending it requires the attestor's
-  signature — which is exactly what settlement needs anyway.
+- **Attestation**: a UTxO locked at the attestor's key-hash payment
+  credential carrying an inline datum
+  `Constr(0, [Bytes(subject_id), Bytes(outcome), Int(nonce)])`. Spending it
+  requires the attestor's signature — which is exactly what settlement
+  needs anyway. The `nonce` field is reserved for replay-protection
+  extensions; v1 ignores its value (one-time use comes from consumption).
 
 ## Validators
 
@@ -61,53 +63,54 @@ enforces authenticity. (A future version may move attestations behind a
 script to support threshold or script-based attestors — the datum format
 is unchanged.)
 
-### `escrow` (spending validator)
+### `escrow` (spending validator, `on-chain/validators/escrow.ak`)
 
-Parameters:
-- `attestor: ByteArray` — the attestor's verification-key hash (payment
-  credential) authorized to resolve this escrow class.
+The validator is **not parameterised**: every escrow shares one script
+address and all state lives in the inline datum.
 
 Datum (inline, immutable once created):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `sponsor` | `Credential` | Who funded the vault; refund recipient after deadline. |
-| `subject_id` | `ByteArray` | Identifier the attestation must name (e.g. market id, bounty id, milestone id). |
-| `attestor` | `ByteArray` | Verification-key hash allowed to attest (mirrors the parameter; pinned per-escrow so one attestor script serves many escrows). |
-| `payouts` | list of `(outcome_tag, Credential, numerator, denominator)` | Outcome-indexed payout table. `outcome_tag` is a `ByteArray`; share is `numerator/denominator` of the vault (must sum to 1 across entries). |
-| `deadline` | POSIX ms | After this, `Refund` is allowed. |
+| `sponsor` | `Credential` | Who funded the vault; refund recipient after deadline. Only the *payment credential* is paid (stake credentials are ignored, v1). |
+| `attestor` | `VerificationKeyHash` | The key allowed to attest this escrow. |
+| `subject_id` | `ByteArray` | Identifier the attestation datum must name (e.g. market id, bounty id, milestone id). |
+| `payouts` | `List<Payout>` | Outcome-indexed payout table: `Payout { outcome: ByteArray, beneficiary: Credential }`. Winner-take-all — the whole vault pays the single matched beneficiary. |
+| `deadline` | `Int` (POSIX ms) | Settlement must be valid entirely before this; refund entirely after. |
 
 Redeemer:
 
 | Redeemer | Action |
 |---|---|
-| `Settle` | Resolve against a consumed attestation. |
-| `Refund` | Return the vault to the sponsor after `deadline`. |
+| `Settle` (`Constr(0, [])`) | Resolve against a consumed attestation. |
+| `Refund` (`Constr(1, [])`) | Return the vault to the sponsor after `deadline`. |
 
 Rules for `Settle` — all must hold in the same transaction:
 
-1. The transaction consumes an input UTxO whose payment credential equals
-   the datum's `attestor` and whose inline datum decodes to
-   `{ subject_id, outcome, _ }` with `subject_id` equal to the escrow's
-   `subject_id`.
-2. `outcome` matches exactly one `payouts` entry.
-3. The attestor's verification-key hash appears in `tx.extra_signatories`
-   (required anyway to spend their UTxO — checked explicitly so the rule
-   does not depend on wallet behavior).
-4. `valid_range.lower_bound` is strictly before `deadline` (no settlement
-   after expiry; refund path takes over).
-5. Outputs pay each beneficiary `floor(vault_value * numerator / denominator)`
-   per asset, with the remainder going to a designated fee/remainder
-   credential or back to the sponsor — remainder handling is fixed per
-   asset and documented in the off-chain builder.
-6. The escrow UTxO itself is consumed (no continuation output at the
-   escrow address).
+1. `tx.validity_range` is **entirely before** `deadline`
+   (`interval.is_entirely_before`).
+2. The attestor's credential is satisfied via
+   `contracts_library/authorization.is_authorized` — for a verification-key
+   attestor this means its hash appears in `tx.extra_signatories` (required
+   anyway to spend the attestation UTxO; checked explicitly so the rule does
+   not depend on wallet behavior).
+3. The transaction consumes **exactly one** input whose payment credential
+   is `VerificationKey(attestor)` and whose inline datum decodes to
+   `Constr(0, [Bytes(subject_id), Bytes(outcome), Int(_)])` with
+   `subject_id` equal to the escrow's. Zero or two-or-more matches fail —
+   ambiguity cannot settle.
+4. `outcome` matches exactly one `payouts` entry.
+5. Some output pays **at least the full vault value** to an address whose
+   payment credential equals the matched `beneficiary`.
+6. The escrow UTxO itself is consumed (its full value must be covered by
+   outputs, so no continuation can retain it).
 
 Rules for `Refund`:
 
-1. `valid_range.lower_bound >= deadline`.
-2. The entire vault value is paid to `sponsor`; no other escrow output
-   remains.
+1. `tx.validity_range` is **entirely after** `deadline`
+   (`interval.is_entirely_after`).
+2. Some output pays at least the full vault value to an address whose
+   payment credential equals `sponsor`.
 
 ## Transactions
 
@@ -116,23 +119,30 @@ Rules for `Refund`:
 | | |
 |---|---|
 | Inputs | Sponsor's funding UTxOs. |
-| Outputs | One UTxO at the `escrow` script address carrying the vault bundle and the inline datum above. |
+| Outputs | One UTxO at the `escrow` script address carrying the vault bundle and the inline `EscrowDatum`. |
+
+### Attest
+
+| | |
+|---|---|
+| Inputs | Publisher's funding UTxOs (anyone may create it). |
+| Outputs | One small UTxO at the attestor's key address carrying the inline `AttestationDatum`. |
 
 ### Settle
 
 | | |
 |---|---|
-| Inputs | The escrow UTxO; the attestor's attestation UTxO; fee. |
-| Signers | Attestor (spends their attestation UTxO). |
-| Outputs | Payouts per the matched `(outcome, beneficiary, share)` entry; change to sponsor; attestation output consumed (or returned to attestor minus the consumed datum — v1 consumes it: one attestation, one settlement). |
+| Inputs | The escrow UTxO; the attestation UTxO; fee inputs. |
+| Signers | Attestor (spends their attestation UTxO) + the fee payer. |
+| Outputs | The full vault value to the matched beneficiary's payment credential; change to payer. The attestation UTxO is consumed — one attestation, one settlement. |
 
 ### Refund
 
 | | |
 |---|---|
-| Inputs | The escrow UTxO; fee. |
-| Signers | None beyond the usual fee payer. |
-| Outputs | The vault bundle to `sponsor`. |
+| Inputs | The escrow UTxO; fee inputs. |
+| Signers | Fee payer only — permissionless. |
+| Outputs | The vault bundle to an address with the sponsor's payment credential. |
 
 ## Invariants
 
@@ -142,7 +152,8 @@ Rules for `Refund`:
    "attestor changed their mind" transaction.
 2. **Attestation binding.** An attestation settles only escrows whose
    `subject_id` it names, and only while unexpired. The attestation UTxO
-   is consumed, so it cannot be replayed.
+   is consumed, so it cannot be replayed; the exactly-one-match rule makes
+   conflicting attestations unusable.
 3. **Liveness.** Funds are never hostage: `deadline` guarantees a
    permissionless exit to the sponsor.
 4. **Outcome integrity.** Payouts are a pure function of `(datum,
@@ -161,24 +172,29 @@ the attestor from trusted oracle to bonded proposer.
 
 ## Composition with ContractsLibrary
 
-The escrow datum and lifecycle deliberately mirror
-`contracts-library`'s `vesting/linear` shape (credential roles, immutable
-inline datum, deadline-based recovery), so the off-chain builders,
-credential types and test harness transfer directly. `smart_wallet` /
-`dao` credentials can fill the `sponsor`, `attestor` or beneficiary
-roles without validator changes.
+The project depends on `input-output-hk/contracts-library-aiken` and reuses
+its `authorization.is_authorized` predicate for the attestor check — the
+same pluggable-credential mechanism `linear_vesting`, `settings`, `dao`
+and `smart_wallet` use, so script- or threshold-based attestors can be
+added later without changing the settlement rules. The escrow datum and
+lifecycle deliberately mirror `vesting/linear`'s shape (credential roles,
+immutable inline datum, deadline-based recovery), so the off-chain
+builders, credential types and test harness transfer directly.
 
 ## Out of scope (v1)
 
 - Optimistic/dispute-window resolution (see trust model).
-- Script- or threshold-based attestors (datum format reserved).
-- Partial settlement or escrow splitting.
-- The gift-card example shipped by `cardano-init` remains in the repo as
-  the scaffold baseline; it is unrelated to this protocol.
+- Script- or threshold-based attestors (the `attestor` field is a
+  verification-key hash; `Credential`-typed roles already allow script
+  beneficiaries/sponsors).
+- Partial settlement, splitting, or proportional (numerator/denominator)
+  payouts — v1 is winner-take-all per outcome.
+- Attestation `nonce` semantics (field reserved).
 
 ## Implementation
 
-- Validators: `on-chain/` (Aiken).
-- Transactions: `off-chain/` (MeshJS).
+- Validators: `on-chain/` (Aiken) — `escrow` spending validator.
+- Transactions: `off-chain/` (MeshJS) — `EscrowContract` builders for
+  create / attest / settle / refund.
 - Compiled validators: `blueprint/plutus.json` (CIP-57 blueprint).
 - Local chain tests: `devnet/` (Yaci DevKit).
