@@ -48,12 +48,16 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* the guilloché canvas is fixed behind everything */
+/* the guilloché canvas is fixed behind everything, oversized for parallax */
 .guilloche {
   position: fixed;
-  inset: 0;
+  top: -30px;
+  left: -30px;
+  right: -30px;
+  bottom: -30px;
   z-index: 0;
   pointer-events: none;
+  will-change: transform;
 }
 
 /* ==========================================================================
@@ -598,8 +602,13 @@ button.ghost:hover:not(:disabled) { color: var(--ink); border-color: var(--ink);
   background: var(--signal);
   transform: translateX(-50%) rotate(45deg);
   box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3px var(--signal);
+  animation: car-pulse 2.6s ease-in-out infinite;
 }
-.rail-car.dead { background: var(--expired); box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3px var(--expired); }
+@keyframes car-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3px var(--signal); }
+  50% { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3px var(--signal), 0 0 12px 3px rgba(178, 60, 23, 0.3); }
+}
+.rail-car.dead { background: var(--expired); box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3px var(--expired); animation: none; }
 .rail-tick {
   position: absolute;
   top: -7px;
@@ -645,6 +654,103 @@ button.ghost:hover:not(:disabled) { color: var(--ink); border-color: var(--ink);
   border-color: var(--proof);
   background: var(--proof-soft);
 }
+
+/* ---------- line overview — every consist parked on one track ---------- */
+
+.overview {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--sheet);
+  padding: .8rem 1rem .6rem;
+  margin-bottom: 1.2rem;
+  box-shadow: 0 1px 0 rgba(44, 36, 27, 0.07);
+}
+.overview-rail {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+}
+.ov-node {
+  font-size: .58rem;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ov-line {
+  position: relative;
+  flex: 1;
+  height: 58px;
+}
+.ov-line::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 44px;
+  height: 3px;
+  background: var(--ink);
+}
+.ov-line::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 47px;
+  height: 8px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--rule) 0px,
+    var(--rule) 1px,
+    transparent 1px,
+    transparent 13px
+  );
+}
+.ov-end {
+  position: absolute;
+  top: 38px;
+  width: 2px;
+  height: 15px;
+  background: var(--ink);
+}
+.ov-end.left { left: 0; }
+.ov-end.right { right: 0; }
+
+.ov-car {
+  position: absolute;
+  top: 45.5px;
+  left: 0;
+  transform: translate(-50%, -50%);
+  transition: left 0.9s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.ov-dot {
+  display: block;
+  width: 11px;
+  height: 11px;
+  transform: rotate(45deg);
+  background: var(--ochre);
+  box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3px var(--ochre);
+}
+.ov-proof .ov-dot { background: var(--proof); box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3px var(--proof); }
+.ov-expired .ov-dot { background: var(--expired); box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3px var(--expired); }
+.ov-label {
+  position: absolute;
+  bottom: 17px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: .56rem;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-flip .ov-label { bottom: auto; top: 17px; }
+
+/* hover quickens the seal — the wax warms under your hand */
+.consist:hover .seal-rotor { animation-duration: 7s; }
 
 /* ---------- consist foot — ticket stub ---------- */
 
@@ -780,7 +886,7 @@ input:focus, select:focus {
 
 .dim { color: var(--muted); font-size: .78rem; }
 code { color: var(--signal); font-size: .92em; }
-.mono { font-family: var(--mono); }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 .error {
   margin-top: 1rem;
@@ -861,5 +967,5 @@ code { color: var(--signal); font-size: .92em; }
 @media (prefers-reduced-motion: reduce) {
   .consist-enter { animation: none; }
   .reveal { opacity: 1 !important; transform: none !important; }
-  .seal-rotor, .hero-seal-ring, .ticker-track { animation: none; }
+  .seal-rotor, .hero-seal-ring, .ticker-track, .rail-car { animation: none; }
 }

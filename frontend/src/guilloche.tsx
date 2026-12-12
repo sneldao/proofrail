@@ -22,14 +22,18 @@ export function Guilloche() {
     let h = 0;
     let raf = 0;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    // Oversized by 60px so pointer parallax never exposes an edge.
+    const PAD = 30;
 
     const resize = () => {
-      w = window.innerWidth;
-      h = window.innerHeight;
+      w = window.innerWidth + PAD * 2;
+      h = window.innerHeight + PAD * 2;
       canvas.width = w * dpr;
       canvas.height = h * dpr;
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
+      canvas.style.left = `${-PAD}px`;
+      canvas.style.top = `${-PAD}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
@@ -86,10 +90,25 @@ export function Guilloche() {
       }
     };
 
+    // Pointer parallax — the engraving drifts a few px against the cursor,
+    // lerped so it feels like depth, not tracking.
+    let tx = 0;
+    let ty = 0;
+    let px = 0;
+    let py = 0;
+    const onMove = (e: PointerEvent) => {
+      tx = (e.clientX / window.innerWidth - 0.5) * 26;
+      ty = (e.clientY / window.innerHeight - 0.5) * 18;
+    };
+    if (!reduced) window.addEventListener("pointermove", onMove, { passive: true });
+
     if (reduced) {
       draw(0);
     } else {
       const loop = (now: number) => {
+        px += (tx - px) * 0.045;
+        py += (ty - py) * 0.045;
+        canvas.style.transform = `translate3d(${px.toFixed(2)}px, ${py.toFixed(2)}px, 0)`;
         draw(now);
         raf = requestAnimationFrame(loop);
       };
@@ -99,6 +118,7 @@ export function Guilloche() {
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", resize);
+      window.removeEventListener("pointermove", onMove);
     };
   }, []);
 

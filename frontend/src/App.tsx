@@ -23,6 +23,7 @@ import {
 import { Rail, countdown } from "./rail";
 import { Seal } from "./seal";
 import { Barcode } from "./barcode";
+import { LineOverview, type OverviewCar } from "./line-overview";
 import { RouteMap } from "./route-map";
 import { Stamp } from "./stamp";
 import { Ticker } from "./ticker";
@@ -244,6 +245,23 @@ export default function App() {
     scriptAddress ? `SCRIPT ${short(scriptAddress, 10)}` : "",
   ].filter(Boolean) as string[];
 
+  const overviewCars: OverviewCar[] = rows.map((row) => {
+    const expired = row.datum.deadline <= now;
+    const span = row.datum.deadline - row.lockedAt;
+    const p =
+      row.lockedAt > 0 && span > 0
+        ? (now - row.lockedAt) / span
+        : expired
+          ? 1
+          : 0;
+    return {
+      id: row.datum.subjectId,
+      pct: Math.max(0, Math.min(1, p)) * 100,
+      state: expired ? "expired" : row.proofs.size > 0 ? "proof" : "open",
+      countdown: countdown(row.datum.deadline, now),
+    };
+  });
+
   return (
     <>
       <Guilloche />
@@ -322,6 +340,7 @@ export default function App() {
             Consists on the line<span className="count">{rows.length}</span>
           </h2>
         </div>
+        <LineOverview cars={overviewCars} />
         {loading && <p className="dim">Reading the ledger…</p>}
         {!loading && rows.length === 0 && (
           <div className="empty">
