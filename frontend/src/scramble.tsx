@@ -14,7 +14,7 @@ export function ScrambleText({
   className?: string;
 }) {
   const [out, setOut] = useState(text);
-  const shown = useRef(text);
+  const shown = useRef("");
 
   useEffect(() => {
     if (shown.current === text) return;

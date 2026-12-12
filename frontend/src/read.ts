@@ -45,7 +45,9 @@ export async function loadEscrows(provider: EscrowProvider): Promise<PublicEscro
     rows.map(async (r) => {
       try {
         const tx = await provider.fetchTxInfo(r.utxo.input.txHash);
-        r.lockedAt = (tx.blockTime ?? 0) * 1000;
+        // Koios' tx_info omits block time; the block record carries it.
+        const block = tx.block ? await provider.fetchBlockInfo(tx.block) : undefined;
+        r.lockedAt = (block?.time ?? 0) * 1000;
       } catch {
         /* leave lockedAt at 0 — the rail falls back to deadline-only */
       }

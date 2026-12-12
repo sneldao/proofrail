@@ -91,14 +91,18 @@ browser-safe):
 
 ### Frontend
 
-`frontend/` — a Vite + React single-page app presenting the rail as a
-transit map: every live escrow is a "consist" with a generative proof seal,
-a lifecycle track from VAULT to TERMINUS (the deadline), a live countdown,
-and published-attestation detection — all readable without a wallet. Connect
-a CIP-30 wallet (Lace, Eternl, Typhon, …) to lock a vault, publish an
-attestation, settle, or refund. In the demo the connected wallet acts as
-both sponsor and attestor; the on-chain rules are unchanged — the attestor
-is simply a designated key.
+`frontend/` — a Vite + React single-page app styled as a neoclassical
+paper ledger crossed with a railway timetable ("the ledger & the line"):
+the whole dApp sits on a warm paper sheet inside a dark engraved shell
+with an animated guilloché field, set in Fraunces + IBM Plex Mono. Every
+live escrow is a "consist" — a timetable entry with a generative guilloché
+proof seal, a VAULT→TERMINUS track driven by the on-chain deadline, a live
+countdown, telegraph-scramble status words, and published-attestation
+detection — all readable without a wallet. Connect a CIP-30 wallet (Lace,
+Eternl, Typhon, …) to lock a vault, publish an attestation, settle, or
+refund. In the demo the connected wallet acts as both sponsor and
+attestor; the on-chain rules are unchanged — the attestor is simply a
+designated key.
 
 ```bash
 cd frontend

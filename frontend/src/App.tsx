@@ -7,13 +7,12 @@ import {
   scriptAddress as scriptAddressObj,
   serializeAddressObj,
 } from "@meshsdk/core";
-import {
-  EscrowContract,
-  type DecodedEscrowDatum,
-} from "proofrail-off-chain";
+import { EscrowContract } from "proofrail-off-chain";
 import type { EscrowProvider } from "proofrail-off-chain";
 
 import { connectWallet, resolveProvider, type ConnectedWallet } from "./chain";
+import { Guilloche } from "./guilloche";
+import { initMotion } from "./motion";
 import {
   attestedOutcomes,
   escrowScriptAddress,
@@ -27,7 +26,6 @@ import { Seal } from "./seal";
 
 type Row = PublicEscrow & { proofs: Set<string> };
 
-const ADA = 1_000_000n;
 const short = (s: string, n = 12) =>
   s.length > n * 2 + 1 ? `${s.slice(0, n)}…${s.slice(-n)}` : s;
 const scanTx = (hash: string) =>
@@ -66,6 +64,7 @@ export default function App() {
 
   // Provider + 1s clock for countdowns and rail progress.
   useEffect(() => {
+    initMotion();
     try {
       setProvider(resolveProvider());
     } catch (e) {
@@ -215,31 +214,35 @@ export default function App() {
   const scriptAddress = provider ? escrowScriptAddress(provider) : "";
 
   return (
-    <div className="page">
-      <header className="hero">
-        <div className="hero-top">
-          <h1 className="wordmark">
-            Proof<span className="wordmark-rail">Rail</span>
-          </h1>
-          <div className="hero-meta">
-            <span className="chip">PREPROD</span>
-            <span className="chip dim-chip" title={scriptAddress}>
-              script {short(scriptAddress, 10)}
-            </span>
-            <span className="chip">{rows.length} live</span>
-          </div>
+    <>
+      <Guilloche />
+      <main className="sheet">
+      <header className="masthead">
+        <div className="masthead-kicker">
+          <span>Cardano · eUTXO settlement instrument</span>
+          <span className="reg">Ledger Nº 001 — Preprod</span>
         </div>
+        <h1 className="wordmark">
+          Proof<span className="wordmark-rail">Rail</span>
+        </h1>
+        <p className="wordmark-sub">attestation-gated conditional escrow</p>
         <p className="tagline">
-          A settlement rail for proof-gated payments. ADA locked in a vault
-          pays out <em>only</em> when the attestor&rsquo;s verdict is consumed
-          in the same transaction — or refunds itself after the deadline.
-          The ledger is public; only the keys move the trains.
+          ADA locked in a vault pays out <em>only</em> when the attestor&rsquo;s
+          verdict is consumed in the same transaction — or refunds itself after
+          the deadline. <strong>The ledger is public; only the keys move the trains.</strong>
         </p>
-        {!wallet && (
-          <button className="connect-cta" onClick={connect} disabled={busy || !provider}>
-            {busy ? "Connecting…" : "Connect wallet to operate the rail"}
-          </button>
-        )}
+        <div className="hero-actions">
+          {!wallet && (
+            <button className="connect-cta" onClick={connect} disabled={busy || !provider}>
+              {busy ? "Connecting…" : "Connect wallet to work the rail"}
+            </button>
+          )}
+          <span className="chip">PREPROD</span>
+          <span className="chip dim-chip" title={scriptAddress}>
+            script {short(scriptAddress, 10)}
+          </span>
+          <span className="chip live-chip">{rows.length} live</span>
+        </div>
         {wallet && (
           <div className="wallet-bar">
             <Seal seed={wallet.address} size={34} />
@@ -253,25 +256,65 @@ export default function App() {
         {error && <div className="error">{error}</div>}
       </header>
 
+      <section>
+        <div className="section-head reveal">
+          <span className="section-kicker">§ The mechanism</span>
+          <h2 className="section-title">How a consist moves</h2>
+        </div>
+        <div className="line-grid reveal">
+          <div className="line-cell">
+            <span className="line-num">i.</span>
+            <h3>Lock the vault</h3>
+            <p>
+              The sponsor seals <code>amount × deadline × payout table ×
+              attestor</code> into a datum at the escrow address.
+              The UTxO <em>is</em> the contract.
+            </p>
+          </div>
+          <div className="line-cell">
+            <span className="line-num">ii.</span>
+            <h3>Board the proof</h3>
+            <p>
+              The attestor publishes a signed verdict naming the subject.
+              It waits at their address until a settle consumes it —
+              the proof is the ticket.
+            </p>
+          </div>
+          <div className="line-cell">
+            <span className="line-num">iii.</span>
+            <h3>Settle — or refund</h3>
+            <p>
+              Settlement requires the attestation UTxO{" "}
+              <em>in the same transaction</em>. Miss the deadline and
+              anyone can send the vault home.
+            </p>
+          </div>
+        </div>
+      </section>
+
       <section className="consists">
-        <h2 className="section-title">
-          Consists on the rail <span className="count">{rows.length}</span>
-        </h2>
+        <div className="section-head reveal">
+          <span className="section-kicker">§ Live consists</span>
+          <h2 className="section-title">
+            Consists on the line<span className="count">{rows.length}</span>
+          </h2>
+        </div>
         {loading && <p className="dim">Reading the ledger…</p>}
         {!loading && rows.length === 0 && (
           <div className="empty">
-            <Seal seed="proofrail-empty" size={72} tone="var(--dim)" />
+            <Seal seed="proofrail-empty" size={72} tone="var(--muted)" />
             <p>No live escrows at the script address yet.</p>
             {wallet && <p className="dim">Lock the first vault below.</p>}
           </div>
         )}
-        {rows.map((row) => (
+        {rows.map((row, i) => (
           <EscrowCard
             key={`${row.utxo.input.txHash}#${row.utxo.input.outputIndex}`}
             row={row}
             now={now}
             busy={busy}
             canAct={!!wallet}
+            index={i}
             onSettle={(outcome) => settleRow(row, outcome)}
             onRefund={() => refundRow(row)}
           />
@@ -280,7 +323,7 @@ export default function App() {
 
       {wallet && contract && (
         <>
-          <section className="panel">
+          <section className="panel reveal">
             <h2 className="panel-title"><span className="step">01</span> Consist builder — lock a vault</h2>
             <div className="grid">
               <label>Subject ID <input value={subjectId} onChange={(e) => setSubjectId(e.target.value)} placeholder="bounty-42" /></label>
@@ -292,7 +335,7 @@ export default function App() {
             <button onClick={create} disabled={busy || !subjectId.trim()}>Lock vault</button>
           </section>
 
-          <section className="panel">
+          <section className="panel reveal">
             <h2 className="panel-title"><span className="step">02</span> Attestation wire — publish a verdict</h2>
             <div className="grid">
               <label>Subject ID <input value={attestSubject} onChange={(e) => setAttestSubject(e.target.value)} /></label>
@@ -310,7 +353,7 @@ export default function App() {
       )}
 
       {log.length > 0 && (
-        <section className="panel">
+        <section className="panel reveal">
           <h2 className="panel-title">Signal log</h2>
           <ul className="log">{log.map((l, i) => <li key={i}>{l}</li>)}</ul>
         </section>
@@ -320,7 +363,8 @@ export default function App() {
         <span>proofrail · cardano devx hackathon 2026</span>
         <a href="https://github.com/sneldao/proofrail" target="_blank" rel="noreferrer">github.com/sneldao/proofrail</a>
       </footer>
-    </div>
+      </main>
+    </>
   );
 }
 
@@ -329,6 +373,7 @@ function EscrowCard(props: {
   now: number;
   busy: boolean;
   canAct: boolean;
+  index: number;
   onSettle: (outcome: string) => void;
   onRefund: () => void;
 }) {
@@ -346,9 +391,12 @@ function EscrowCard(props: {
   const lovelace = value ? BigInt(value.quantity) : 0n;
 
   return (
-    <article className={`consist${expired ? " expired" : ""}`}>
+    <article
+      className={`consist consist-enter${expired ? " expired" : ""}`}
+      style={{ animationDelay: `${props.index * 90}ms` }}
+    >
       <div className="consist-top">
-        <Seal seed={`${datum.subjectId}:${utxo.input.txHash}`} size={58} tone={expired ? "var(--dim)" : "var(--signal)"} />
+        <Seal seed={`${datum.subjectId}:${utxo.input.txHash}`} size={58} tone={expired ? "var(--muted)" : "var(--signal)"} />
         <div className="consist-id">
           <h3>{datum.subjectId}</h3>
           <div className="consist-sub">
