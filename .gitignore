@@ -28,3 +28,8 @@ Thumbs.db
 devnet/.yaci-devnet.log
 devnet/logs/
 devnet/yaci-cli.history
+
+# Local devnet run artifacts
+.devnet.log
+logs/
+yaci-cli.history

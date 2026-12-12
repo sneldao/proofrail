@@ -1,0 +1,100 @@
+:root {
+  --bg: #0d1117;
+  --card: #161b22;
+  --border: #30363d;
+  --text: #e6edf3;
+  --dim: #8b949e;
+  --accent: #3fb950;
+  --warn: #d29922;
+  --error: #f85149;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 2rem 1rem 4rem;
+}
+
+h1 { margin: 0 0 .25rem; font-size: 1.6rem; }
+h2 { margin: 0 0 .75rem; font-size: 1rem; }
+.tagline { color: var(--dim); max-width: 60ch; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  margin: 1rem 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: .75rem;
+  margin-bottom: .75rem;
+}
+
+label { display: flex; flex-direction: column; gap: .25rem; font-size: .8rem; color: var(--dim); }
+input, select {
+  background: #0d1117;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: .45rem .6rem;
+  font: inherit;
+}
+input:focus, select:focus { outline: 1px solid var(--accent); }
+
+button {
+  background: var(--accent);
+  border: none;
+  border-radius: 6px;
+  color: #0d1117;
+  font: inherit;
+  font-weight: 600;
+  padding: .5rem 1rem;
+  cursor: pointer;
+}
+button:disabled { opacity: .5; cursor: default; }
+button.warn { background: var(--warn); }
+
+.wallet { font-size: .85rem; line-height: 1.7; }
+.dim { color: var(--dim); font-size: .8rem; }
+code { color: var(--accent); }
+
+.error {
+  margin-top: .75rem;
+  color: var(--error);
+  font-size: .85rem;
+  white-space: pre-wrap;
+}
+
+.escrow {
+  border-top: 1px solid var(--border);
+  padding: .75rem 0;
+}
+.escrow:first-of-type { border-top: none; }
+.escrow-head { display: flex; gap: .75rem; align-items: baseline; }
+.badge {
+  font-size: .7rem;
+  padding: .1rem .5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+.badge.open { color: var(--accent); border-color: var(--accent); }
+.badge.expired { color: var(--warn); border-color: var(--warn); }
+.actions { display: flex; gap: .5rem; margin-top: .5rem; flex-wrap: wrap; }
+.actions button { font-size: .8rem; padding: .35rem .7rem; }
+
+.log { list-style: none; margin: 0; padding: 0; font-size: .78rem; color: var(--dim); }
+.log li { padding: .2rem 0; border-bottom: 1px dashed var(--border); word-break: break-all; }
+.log li:first-child { color: var(--text); }

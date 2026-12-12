@@ -48,6 +48,7 @@ rules, trust model and invariants: [`spec/proofrail.md`](spec/proofrail.md).
 | `on-chain/` | Aiken validators → `blueprint/plutus.json` (CIP-57) |
 | `off-chain/` | MeshJS transaction builders (`EscrowContract`) |
 | `devnet/` | Yaci DevKit local chain + integration smoke test |
+| `frontend/` | Vite + React dApp (CIP-30 wallet, preprod) |
 | `spec/` | Human-readable protocol specification |
 
 ### On-chain
@@ -84,6 +85,23 @@ browser-safe):
 - `getEscrowUtxos()` / `findAttestationUtxo(...)` — chain queries.
 - `off-chain/src/node.ts` — env/provider/wallet wiring (`proofrail-off-chain/node`).
 - `off-chain/src/cli.ts` — `status | create | attest | settle | refund`.
+- `off-chain/scripts/deploy-preprod.ts` — publishes the compiled validator
+  to preprod as a reference script (Koios, no key needed).
+
+### Frontend
+
+`frontend/` — a Vite + React single-page app for the full lifecycle:
+connect a CIP-30 wallet (Lace, Eternl, Typhon, …), lock an escrow, publish
+an attestation, settle against it, or refund an expired vault. In the demo
+the connected wallet acts as both sponsor and attestor; the on-chain rules
+are unchanged — the attestor is simply a designated key.
+
+```bash
+cd frontend
+cp .env.example .env.local   # pick a provider (Koios needs no key)
+npm install
+npm run dev                  # builds ../off-chain, then vite on :5173
+```
 
 ## Status
 
@@ -94,12 +112,24 @@ browser-safe):
 | `escrow` validator (Aiken) + unit tests | Done — `aiken test` green |
 | Off-chain builders (MeshJS) + unit tests | Done |
 | Devnet e2e (create → attest → settle → refund) | Done — `just test-integration` green |
-| Frontend (preprod) | Planned |
-| Preprod deployment | Planned |
+| Frontend (preprod) | Done — `frontend/`, `npm run dev` |
+| Preprod deployment | _pending — addresses below_ |
 
 ## Preprod deployment
 
-_Addresses and policy/script hashes will be listed here after deployment._
+The `escrow` spending validator is deployed to **preprod** as a reference
+script. There is no minting policy — the protocol issues no native tokens,
+so the "policy ID" surface is just the validator's script identity:
+
+| Item | Value |
+|---|---|
+| Script address | _pending deployment_ |
+| Script hash | _pending deployment_ |
+| Reference-script UTxO | _pending deployment_ |
+| Plutus version | V3 |
+| Blueprint | `blueprint/plutus.json` (CIP-57) |
+
+_Republish with `cd off-chain && MNEMONIC="…" npx tsx scripts/deploy-preprod.ts`._
 
 ## Originality & prior work
 
