@@ -12,7 +12,7 @@ import type { EscrowProvider } from "proofrail-off-chain";
 
 import { connectWallet, resolveProvider, type ConnectedWallet } from "./chain";
 import { Guilloche } from "./guilloche";
-import { initMotion } from "./motion";
+import { initMotion, scrollToElement } from "./motion";
 import {
   attestedOutcomes,
   escrowScriptAddress,
@@ -245,7 +245,7 @@ export default function App() {
     scriptAddress ? `SCRIPT ${short(scriptAddress, 10)}` : "",
   ].filter(Boolean) as string[];
 
-  const overviewCars: OverviewCar[] = rows.map((row) => {
+  const overviewCars: OverviewCar[] = rows.map((row, idx) => {
     const expired = row.datum.deadline <= now;
     const span = row.datum.deadline - row.lockedAt;
     const p =
@@ -256,6 +256,7 @@ export default function App() {
           : 0;
     return {
       id: row.datum.subjectId,
+      index: idx,
       pct: Math.max(0, Math.min(1, p)) * 100,
       state: expired ? "expired" : row.proofs.size > 0 ? "proof" : "open",
       countdown: countdown(row.datum.deadline, now),
@@ -296,6 +297,9 @@ export default function App() {
             </span>
             <span className="chip live-chip">{rows.length} live</span>
           </div>
+          <p className="hero-note">
+            The rail is public — reads need no wallet. Sign to move a consist.
+          </p>
           {wallet && (
             <div className="wallet-bar">
               <Seal seed={wallet.address} size={34} />
@@ -340,7 +344,13 @@ export default function App() {
             Consists on the line<span className="count">{rows.length}</span>
           </h2>
         </div>
-        <LineOverview cars={overviewCars} />
+        <LineOverview
+          cars={overviewCars}
+          onSelect={(i) => {
+            const el = document.getElementById(`consist-${i}`);
+            if (el) scrollToElement(el);
+          }}
+        />
         {loading && <p className="dim">Reading the ledger…</p>}
         {!loading && rows.length === 0 && (
           <div className="empty">
@@ -397,7 +407,7 @@ export default function App() {
       {log.length > 0 && (
         <section className="panel reveal">
           <h2 className="panel-title">Signal log</h2>
-          <ul className="log">{log.map((l, i) => <li key={i}>{l}</li>)}</ul>
+          <ul className="log">{log.map((l) => <li key={l}>{l}</li>)}</ul>
         </section>
       )}
 
@@ -422,6 +432,7 @@ function EscrowCard(props: {
   const { row, now } = props;
   const { datum, utxo, lockedAt, proofs } = row;
   const expired = datum.deadline <= now;
+  const urgent = !expired && datum.deadline - now < 3_600_000;
   const state = expired ? "expired" : proofs.size > 0 ? "proof" : "open";
   const status = expired ? "REFUND DUE" : proofs.size > 0 ? "PROOF ABOARD" : "AWAITING PROOF";
 
@@ -434,6 +445,7 @@ function EscrowCard(props: {
 
   return (
     <article
+      id={`consist-${props.index}`}
       className={`consist consist-enter${expired ? " expired" : ""}`}
       style={{ animationDelay: `${props.index * 90}ms` }}
     >
@@ -458,7 +470,7 @@ function EscrowCard(props: {
       <div className="consist-meta">
         <div className="meta-cell">
           <span className="meta-k">time to terminus</span>
-          <span className="meta-v mono">{countdown(datum.deadline, now)}</span>
+          <span className={`meta-v mono${urgent ? " urgent" : ""}`}>{countdown(datum.deadline, now)}</span>
         </div>
         <div className="meta-cell">
           <span className="meta-k">payouts</span>

@@ -8,7 +8,9 @@ export type StampState = "open" | "proof" | "expired";
 export function Stamp({ text, state }: { text: string; state: StampState }) {
   return (
     <span className={`stamp stamp-${state}`}>
-      <ScrambleText text={text} />
+      <span className="stamp-inner" key={state}>
+        <ScrambleText text={text} />
+      </span>
     </span>
   );
 }

@@ -10,6 +10,16 @@ import "lenis/dist/lenis.css";
 // GSAP ticker. Everything is skipped under prefers-reduced-motion.
 
 let inited = false;
+let lenisInstance: Lenis | null = null;
+
+/** Smooth-scroll to an element via Lenis; falls back to native smooth scroll. */
+export function scrollToElement(el: HTMLElement) {
+  if (lenisInstance) {
+    lenisInstance.scrollTo(el, { offset: -20, duration: 1.1 });
+  } else {
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
 
 // Split text nodes into per-character inline-block spans so the wordmark can
 // assemble letter by letter. Element children are walked recursively.
@@ -46,6 +56,7 @@ export function initMotion() {
   gsap.registerPlugin(ScrollTrigger, MotionPathPlugin);
 
   const lenis = new Lenis({ lerp: 0.09, wheelMultiplier: 0.9 });
+  lenisInstance = lenis;
   lenis.on("scroll", ScrollTrigger.update);
   gsap.ticker.add((time) => lenis.raf(time * 1000));
   gsap.ticker.lagSmoothing(0);

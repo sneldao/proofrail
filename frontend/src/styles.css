@@ -216,6 +216,18 @@ body {
 }
 .hero-art-caption .mono { letter-spacing: .1em; }
 
+.hero-note {
+  font-size: .72rem;
+  letter-spacing: .04em;
+  color: var(--muted);
+  margin: 0 0 1.1rem;
+}
+.hero-seal { animation: seal-breathe 9s ease-in-out infinite; }
+@keyframes seal-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.018); }
+}
+
 /* ---------- ticker tape ---------- */
 
 .ticker {
@@ -262,6 +274,16 @@ body {
 .stamp-open { color: var(--ochre); }
 .stamp-proof { color: var(--proof); transform: rotate(1.8deg); }
 .stamp-expired { color: var(--expired); transform: rotate(-1.2deg); }
+.stamp-inner {
+  display: inline-block;
+  transform-origin: center;
+  animation: stamp-in 0.5s cubic-bezier(0.16, 1.3, 0.3, 1) both;
+}
+@keyframes stamp-in {
+  from { opacity: 0; transform: scale(1.9); }
+  60% { opacity: 1; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
 
 /* ---------- route scene (scroll-scrubbed) ---------- */
 
@@ -637,6 +659,14 @@ button.ghost:hover:not(:disabled) { color: var(--ink); border-color: var(--ink);
   margin-bottom: .35rem;
 }
 .meta-v { font-size: .82rem; color: var(--ink); }
+.meta-v.urgent {
+  color: var(--signal);
+  animation: urgent-breathe 1.6s ease-in-out infinite;
+}
+@keyframes urgent-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
 
 .outcome {
   display: inline-block;
@@ -722,7 +752,15 @@ button.ghost:hover:not(:disabled) { color: var(--ink); border-color: var(--ink);
   left: 0;
   transform: translate(-50%, -50%);
   transition: left 0.9s cubic-bezier(0.4, 0, 0.2, 1);
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
 }
+.ov-car:hover .ov-label { color: var(--ink); }
+.ov-car:focus-visible .ov-dot { outline: 2px solid var(--signal); outline-offset: 3px; }
 .ov-dot {
   display: block;
   width: 11px;
@@ -923,6 +961,11 @@ code { color: var(--signal); font-size: .92em; }
   padding: .32rem 0;
   border-bottom: 1px dotted var(--rule);
   word-break: break-all;
+  animation: log-in 0.45s ease both;
+}
+@keyframes log-in {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 .log li::before { content: "› "; color: var(--signal); }
 .log li:first-child { color: var(--ink); }
@@ -967,5 +1010,5 @@ code { color: var(--signal); font-size: .92em; }
 @media (prefers-reduced-motion: reduce) {
   .consist-enter { animation: none; }
   .reveal { opacity: 1 !important; transform: none !important; }
-  .seal-rotor, .hero-seal-ring, .ticker-track, .rail-car { animation: none; }
+  .seal-rotor, .hero-seal-ring, .ticker-track, .rail-car, .stamp-inner, .log li, .meta-v.urgent { animation: none; }
 }
