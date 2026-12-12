@@ -91,18 +91,27 @@ browser-safe):
 
 ### Frontend
 
-`frontend/` — a Vite + React single-page app for the full lifecycle:
-connect a CIP-30 wallet (Lace, Eternl, Typhon, …), lock an escrow, publish
-an attestation, settle against it, or refund an expired vault. In the demo
-the connected wallet acts as both sponsor and attestor; the on-chain rules
-are unchanged — the attestor is simply a designated key.
+`frontend/` — a Vite + React single-page app presenting the rail as a
+transit map: every live escrow is a "consist" with a generative proof seal,
+a lifecycle track from VAULT to TERMINUS (the deadline), a live countdown,
+and published-attestation detection — all readable without a wallet. Connect
+a CIP-30 wallet (Lace, Eternl, Typhon, …) to lock a vault, publish an
+attestation, settle, or refund. In the demo the connected wallet acts as
+both sponsor and attestor; the on-chain rules are unchanged — the attestor
+is simply a designated key.
 
 ```bash
 cd frontend
-cp .env.example .env.local   # pick a provider (Koios needs no key)
+cp .env.example .env.local   # optional — dev proxy makes Koios keyless
 npm install
 npm run dev                  # builds ../off-chain, then vite on :5173
 ```
+
+Chain data defaults to Koios through the dev server's same-origin proxy
+(Koios sends no CORS headers, so browsers can't reach it directly). For a
+statically deployed build set `VITE_PROVIDER_URL` to a CORS-enabled
+endpoint — e.g. `https://cardano-preprod.blockfrost.io/api/v0/<projectId>`
+or a Demeter key — or `VITE_PROVIDER_KIND=blockfrost` + `VITE_PROVIDER_KEY`.
 
 ## Status
 

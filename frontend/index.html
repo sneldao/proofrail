@@ -3,6 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Mesh's dependency tree references Node globals; provide minimal
+         browser shims before any module evaluates. -->
+    <script>
+      window.global = window.globalThis;
+      window.process = window.process || {
+        env: { NODE_ENV: "development" },
+        browser: true,
+        cwd: () => "/",
+        platform: "browser",
+        version: "",
+        versions: {},
+        nextTick: (fn, ...args) => setTimeout(() => fn(...args), 0),
+      };
+    </script>
     <title>ProofRail — attestation-gated escrow on Cardano</title>
   </head>
   <body>

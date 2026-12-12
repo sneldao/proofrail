@@ -6,16 +6,36 @@ import {
 } from "@meshsdk/core";
 import type { EscrowProvider } from "proofrail-off-chain";
 
+// Koios's free tier rejects ANY Authorization header, but Mesh's KoiosProvider
+// always injects `Bearer undefined` when constructed with a base URL. Strip the
+// default header so keyless reads work.
+function koiosProvider(baseUrl: string): KoiosProvider {
+  const p = new KoiosProvider(baseUrl);
+  const ax = (p as unknown as {
+    _axiosInstance?: {
+      defaults: { headers: Record<string, unknown> & { common?: Record<string, unknown> } };
+    };
+  })._axiosInstance;
+  const headers = ax?.defaults.headers;
+  if (headers) {
+    delete headers.Authorization;
+    if (headers.common) delete headers.common.Authorization;
+  }
+  return p;
+}
+
 // Resolves the chain-data provider from the documented env vars. Preprod is
 // the deployment target; the provider choice (Koios free tier vs a supplied
 // Blockfrost/Blockfrost-compatible key) is the judge/user's credential.
 export function resolveProvider(): EscrowProvider {
-  const url = (import.meta.env.VITE_PROVIDER_URL as string | undefined) ?? "";
-  if (url.trim() !== "") {
-    // A full base URL (Blockfrost / Demeter / Koios) wins over kind+key.
-    return url.includes("koios")
-      ? new KoiosProvider(url)
-      : new BlockfrostProvider(url);
+  const url = ((import.meta.env.VITE_PROVIDER_URL as string | undefined) ?? "").trim();
+  if (url !== "") {
+    // A full base URL (Blockfrost / Demeter) wins over kind+key. A leading
+    // "/" means same-origin — used by the dev-server Koios proxy.
+    const absolute = url.startsWith("/") ? `${window.location.origin}${url}` : url;
+    return absolute.includes("koios")
+      ? koiosProvider(absolute.endsWith("/") ? absolute : `${absolute}/`)
+      : new BlockfrostProvider(absolute);
   }
   const kind = ((import.meta.env.VITE_PROVIDER_KIND ?? "koios") as string).toLowerCase();
   const key = ((import.meta.env.VITE_PROVIDER_KEY ?? "") as string).trim();
@@ -29,8 +49,10 @@ export function resolveProvider(): EscrowProvider {
       `https://cardano-preprod.blockfrost.io/api/v0/${key}`,
     );
   }
-  // Koios: free tier needs no token; a supplied token raises rate limits.
-  return key ? new KoiosProvider("preprod", key) : new KoiosProvider("preprod");
+  // Default: Koios via the Vite dev proxy (same-origin, no CORS, no key).
+  // For a deployed/static build set VITE_PROVIDER_URL to a CORS-enabled
+  // endpoint instead — the proxy only exists under `npm run dev`.
+  return koiosProvider(`${window.location.origin}/koios-api/`);
 }
 
 export type ConnectedWallet = {

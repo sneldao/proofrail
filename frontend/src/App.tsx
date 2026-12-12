@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   deserializeAddress,
@@ -6,29 +6,43 @@ import {
   resolvePaymentKeyHash,
   scriptAddress as scriptAddressObj,
   serializeAddressObj,
-  type UTxO,
 } from "@meshsdk/core";
 import {
-  decodeEscrowDatum,
   EscrowContract,
   type DecodedEscrowDatum,
 } from "proofrail-off-chain";
+import type { EscrowProvider } from "proofrail-off-chain";
 
 import { connectWallet, resolveProvider, type ConnectedWallet } from "./chain";
+import {
+  attestedOutcomes,
+  escrowScriptAddress,
+  loadEscrows,
+  utxoLabel,
+  type PublicEscrow,
+} from "./read";
+import { Rail, countdown } from "./rail";
+import { ScrambleText } from "./scramble";
+import { Seal } from "./seal";
 
-type EscrowRow = { utxo: UTxO; datum: DecodedEscrowDatum };
+type Row = PublicEscrow & { proofs: Set<string> };
 
 const ADA = 1_000_000n;
-const short = (s: string, n = 12) => (s.length > n * 2 + 1 ? `${s.slice(0, n)}…${s.slice(-n)}` : s);
+const short = (s: string, n = 12) =>
+  s.length > n * 2 + 1 ? `${s.slice(0, n)}…${s.slice(-n)}` : s;
+const scanTx = (hash: string) =>
+  `https://preprod.cardanoscan.io/transaction/${hash}`;
 
 export default function App() {
+  const [provider, setProvider] = useState<EscrowProvider | null>(null);
   const [wallet, setWallet] = useState<ConnectedWallet | null>(null);
   const [contract, setContract] = useState<EscrowContract | null>(null);
-  const [scriptAddress, setScriptAddress] = useState("");
-  const [escrows, setEscrows] = useState<EscrowRow[]>([]);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(true);
   const [log, setLog] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [now, setNow] = useState(Date.now());
 
   // New-escrow form
   const [subjectId, setSubjectId] = useState("");
@@ -41,34 +55,59 @@ export default function App() {
   const [attestOutcome, setAttestOutcome] = useState("approved");
   const [attestFor, setAttestFor] = useState("");
 
+  const providerRef = useRef<EscrowProvider | null>(null);
+  providerRef.current = provider;
+  const walletRef = useRef<ConnectedWallet | null>(null);
+  walletRef.current = wallet;
+
   const say = useCallback((msg: string) => {
     setLog((l) => [`${new Date().toLocaleTimeString()}  ${msg}`, ...l].slice(0, 30));
   }, []);
 
+  // Provider + 1s clock for countdowns and rail progress.
+  useEffect(() => {
+    try {
+      setProvider(resolveProvider());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setLoading(false);
+    }
+    const iv = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(iv);
+  }, []);
+
   const refresh = useCallback(async () => {
-    if (!contract) return;
-    const utxos = await contract.getEscrowUtxos();
-    const rows = utxos
-      .map((u) => ({ utxo: u, datum: decodeEscrowDatum(u) }))
-      .filter((r): r is EscrowRow => r.datum !== undefined);
-    setEscrows(rows);
-  }, [contract]);
+    const p = providerRef.current;
+    if (!p) return;
+    const escrows = await loadEscrows(p);
+    const extra = walletRef.current ? [walletRef.current.address] : [];
+    const enriched = await Promise.all(
+      escrows.map(async (e) => ({
+        ...e,
+        proofs: await attestedOutcomes(p, e.datum, extra),
+      })),
+    );
+    setRows(enriched);
+    setLoading(false);
+  }, []);
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (provider) void refresh().catch((e) => { setError(String(e)); setLoading(false); }); }, [provider]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (contract) void refresh().catch(() => {}); }, [contract]);
 
   const connect = async () => {
     setBusy(true);
     setError("");
     try {
-      const provider = resolveProvider();
+      const p = providerRef.current;
+      if (!p) throw new Error("provider not configured");
       const w = await connectWallet();
-      const c = new EscrowContract({
-        provider,
-        network: "preprod",
-        wallet: w.api,
-      });
+      const c = new EscrowContract({ provider: p, network: "preprod", wallet: w.api });
       setWallet(w);
       setContract(c);
-      setScriptAddress(c.getEscrowAddress());
       setBeneficiary(w.address);
+      setAttestFor(w.address);
       say(`connected ${w.name} — ${w.address}`);
       await refresh();
     } catch (e) {
@@ -77,9 +116,6 @@ export default function App() {
       setBusy(false);
     }
   };
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (contract) void refresh().catch(() => {}); }, [contract]);
 
   const run = async (label: string, fn: () => Promise<string>) => {
     setBusy(true);
@@ -96,7 +132,7 @@ export default function App() {
   };
 
   const create = () =>
-    run("create escrow", async () => {
+    run("lock vault", async () => {
       if (!contract || !wallet) throw new Error("connect a wallet first");
       const vkh = resolvePaymentKeyHash(wallet.address);
       const cred = (address: string) => {
@@ -129,7 +165,7 @@ export default function App() {
     });
 
   const attest = () =>
-    run("issue attestation", async () => {
+    run("publish attestation", async () => {
       if (!contract || !wallet) throw new Error("connect a wallet first");
       const address = attestFor.trim() || wallet.address;
       const built = await contract.issueAttestation({
@@ -142,7 +178,7 @@ export default function App() {
       return built.txHash;
     });
 
-  const settleRow = (row: EscrowRow, outcome: string) =>
+  const settleRow = (row: Row, outcome: string) =>
     run(`settle ${row.datum.subjectId}`, async () => {
       if (!contract || !wallet) throw new Error("connect a wallet first");
       const attestationUtxo = await contract.findAttestationUtxo(
@@ -150,22 +186,21 @@ export default function App() {
         row.datum.subjectId,
         outcome,
       );
-      if (!attestationUtxo) throw new Error(`no "${outcome}" attestation found`);
+      if (!attestationUtxo) throw new Error(`no "${outcome}" attestation found at ${short(wallet.address, 8)}`);
       const payout = row.datum.payouts.find((p) => p.outcome === outcome);
       if (!payout) throw new Error(`no payout entry for "${outcome}"`);
-      const address = credentialAddress(payout.beneficiary);
       const built = await contract.settleEscrow({
         escrowUtxo: row.utxo,
         attestationUtxo,
         outcome,
-        payoutAddress: address,
+        payoutAddress: credentialAddress(payout.beneficiary),
       });
       await built.sign();
       await built.submit();
       return built.txHash;
     });
 
-  const refundRow = (row: EscrowRow) =>
+  const refundRow = (row: Row) =>
     run(`refund ${row.datum.subjectId}`, async () => {
       if (!contract || !wallet) throw new Error("connect a wallet first");
       const built = await contract.refundEscrow({
@@ -177,36 +212,76 @@ export default function App() {
       return built.txHash;
     });
 
-  const now = Date.now();
+  const scriptAddress = provider ? escrowScriptAddress(provider) : "";
+
   return (
     <div className="page">
-      <header>
-        <h1>ProofRail</h1>
+      <header className="hero">
+        <div className="hero-top">
+          <h1 className="wordmark">
+            Proof<span className="wordmark-rail">Rail</span>
+          </h1>
+          <div className="hero-meta">
+            <span className="chip">PREPROD</span>
+            <span className="chip dim-chip" title={scriptAddress}>
+              script {short(scriptAddress, 10)}
+            </span>
+            <span className="chip">{rows.length} live</span>
+          </div>
+        </div>
         <p className="tagline">
-          Attestation-gated conditional escrow on Cardano preprod — the vault
-          settles only when the attestor&rsquo;s signed verdict is consumed in
-          the same transaction, or refunds after the deadline.
+          A settlement rail for proof-gated payments. ADA locked in a vault
+          pays out <em>only</em> when the attestor&rsquo;s verdict is consumed
+          in the same transaction — or refunds itself after the deadline.
+          The ledger is public; only the keys move the trains.
         </p>
-      </header>
-
-      <section className="card">
-        {!wallet ? (
-          <button onClick={connect} disabled={busy}>
-            {busy ? "Connecting…" : "Connect wallet (preprod)"}
+        {!wallet && (
+          <button className="connect-cta" onClick={connect} disabled={busy || !provider}>
+            {busy ? "Connecting…" : "Connect wallet to operate the rail"}
           </button>
-        ) : (
-          <div className="wallet">
-            <div><strong>{wallet.name}</strong> <code>{short(wallet.address, 16)}</code></div>
-            <div className="dim">escrow script <code>{short(scriptAddress, 16)}</code></div>
+        )}
+        {wallet && (
+          <div className="wallet-bar">
+            <Seal seed={wallet.address} size={34} />
+            <div>
+              <div className="wallet-name">{wallet.name}</div>
+              <code className="wallet-addr">{wallet.address}</code>
+            </div>
+            <span className="chip">sponsor · attestor · beneficiary</span>
           </div>
         )}
         {error && <div className="error">{error}</div>}
+      </header>
+
+      <section className="consists">
+        <h2 className="section-title">
+          Consists on the rail <span className="count">{rows.length}</span>
+        </h2>
+        {loading && <p className="dim">Reading the ledger…</p>}
+        {!loading && rows.length === 0 && (
+          <div className="empty">
+            <Seal seed="proofrail-empty" size={72} tone="var(--dim)" />
+            <p>No live escrows at the script address yet.</p>
+            {wallet && <p className="dim">Lock the first vault below.</p>}
+          </div>
+        )}
+        {rows.map((row) => (
+          <EscrowCard
+            key={`${row.utxo.input.txHash}#${row.utxo.input.outputIndex}`}
+            row={row}
+            now={now}
+            busy={busy}
+            canAct={!!wallet}
+            onSettle={(outcome) => settleRow(row, outcome)}
+            onRefund={() => refundRow(row)}
+          />
+        ))}
       </section>
 
       {wallet && contract && (
         <>
-          <section className="card">
-            <h2>New escrow</h2>
+          <section className="panel">
+            <h2 className="panel-title"><span className="step">01</span> Consist builder — lock a vault</h2>
             <div className="grid">
               <label>Subject ID <input value={subjectId} onChange={(e) => setSubjectId(e.target.value)} placeholder="bounty-42" /></label>
               <label>Amount (ADA) <input value={amountAda} onChange={(e) => setAmountAda(e.target.value)} /></label>
@@ -217,8 +292,8 @@ export default function App() {
             <button onClick={create} disabled={busy || !subjectId.trim()}>Lock vault</button>
           </section>
 
-          <section className="card">
-            <h2>Issue attestation</h2>
+          <section className="panel">
+            <h2 className="panel-title"><span className="step">02</span> Attestation wire — publish a verdict</h2>
             <div className="grid">
               <label>Subject ID <input value={attestSubject} onChange={(e) => setAttestSubject(e.target.value)} /></label>
               <label>Outcome
@@ -227,66 +302,121 @@ export default function App() {
                   <option value="rejected">rejected</option>
                 </select>
               </label>
-              <label>Attestor address <input value={attestFor} onChange={(e) => setAttestFor(e.target.value)} placeholder={wallet.address} /></label>
+              <label>Attestor address <input value={attestFor} onChange={(e) => setAttestFor(e.target.value)} /></label>
             </div>
             <button onClick={attest} disabled={busy || !attestSubject.trim()}>Publish attestation</button>
-          </section>
-
-          <section className="card">
-            <h2>Escrows at the script address ({escrows.length})</h2>
-            {escrows.length === 0 && <p className="dim">None yet — lock a vault above.</p>}
-            {escrows.map((row) => {
-              const expired = row.datum.deadline <= now;
-              return (
-                <div className="escrow" key={`${row.utxo.input.txHash}#${row.utxo.input.outputIndex}`}>
-                  <div className="escrow-head">
-                    <strong>{row.datum.subjectId}</strong>
-                    <span className={expired ? "badge expired" : "badge open"}>
-                      {expired ? "expired" : "open"}
-                    </span>
-                    <span className="dim">deadline {new Date(row.datum.deadline).toLocaleString()}</span>
-                  </div>
-                  <div className="dim">
-                    payouts: {row.datum.payouts.map((p) => p.outcome).join(", ")}
-                  </div>
-                  <div className="actions">
-                    {!expired &&
-                      row.datum.payouts.map((p) => (
-                        <SettleButton
-                          key={p.outcome}
-                          label={`Settle “${p.outcome}”`}
-                          disabled={busy}
-                          onClick={() => settleRow(row, p.outcome)}
-                        />
-                      ))}
-                    {expired && (
-                      <button className="warn" onClick={() => refundRow(row)} disabled={busy}>
-                        Refund to sponsor
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
           </section>
         </>
       )}
 
       {log.length > 0 && (
-        <section className="card">
-          <h2>Activity</h2>
+        <section className="panel">
+          <h2 className="panel-title">Signal log</h2>
           <ul className="log">{log.map((l, i) => <li key={i}>{l}</li>)}</ul>
         </section>
       )}
+
+      <footer className="foot">
+        <span>proofrail · cardano devx hackathon 2026</span>
+        <a href="https://github.com/sneldao/proofrail" target="_blank" rel="noreferrer">github.com/sneldao/proofrail</a>
+      </footer>
     </div>
   );
 }
 
-function SettleButton(props: { label: string; disabled: boolean; onClick: () => void }) {
+function EscrowCard(props: {
+  row: Row;
+  now: number;
+  busy: boolean;
+  canAct: boolean;
+  onSettle: (outcome: string) => void;
+  onRefund: () => void;
+}) {
+  const { row, now } = props;
+  const { datum, utxo, lockedAt, proofs } = row;
+  const expired = datum.deadline <= now;
+  const status = expired ? "REFUND DUE" : proofs.size > 0 ? "PROOF ABOARD" : "AWAITING PROOF";
+  const statusClass = expired ? "st-expired" : proofs.size > 0 ? "st-proof" : "st-open";
+
+  const span = datum.deadline - lockedAt;
+  const progress =
+    lockedAt > 0 && span > 0 ? (now - lockedAt) / span : expired ? 1 : 0;
+
+  const value = utxo.output.amount.find((a) => a.unit === "lovelace");
+  const lovelace = value ? BigInt(value.quantity) : 0n;
+
   return (
-    <button onClick={props.onClick} disabled={props.disabled}>
-      {props.label}
-    </button>
+    <article className={`consist${expired ? " expired" : ""}`}>
+      <div className="consist-top">
+        <Seal seed={`${datum.subjectId}:${utxo.input.txHash}`} size={58} tone={expired ? "var(--dim)" : "var(--signal)"} />
+        <div className="consist-id">
+          <h3>{datum.subjectId}</h3>
+          <div className="consist-sub">
+            <span className="mono">{(Number(lovelace) / 1e6).toFixed(0)} ADA</span>
+            <span className="mono dim">{utxoLabel(utxo)}</span>
+          </div>
+        </div>
+        <div className={`status ${statusClass}`}>
+          <ScrambleText text={status} />
+        </div>
+      </div>
+
+      <Rail progress={progress} live={!expired} />
+
+      <div className="consist-meta">
+        <div className="meta-cell">
+          <span className="meta-k">time to terminus</span>
+          <span className="meta-v mono">{countdown(datum.deadline, now)}</span>
+        </div>
+        <div className="meta-cell">
+          <span className="meta-k">payouts</span>
+          <span className="meta-v">
+            {datum.payouts.map((p) => (
+              <span key={p.outcome} className={`outcome${proofs.has(p.outcome) ? " proven" : ""}`}>
+                {p.outcome}
+                {proofs.has(p.outcome) ? " ✓" : ""}
+              </span>
+            ))}
+          </span>
+        </div>
+        <div className="meta-cell">
+          <span className="meta-k">locked</span>
+          <span className="meta-v mono">{lockedAt ? new Date(lockedAt).toLocaleString() : "—"}</span>
+        </div>
+      </div>
+
+      <details className="instrument">
+        <summary>Instrument — datum &amp; provenance</summary>
+        <div className="instrument-grid">
+          <div><span>sponsor</span><code>{datum.sponsor.hash.slice(0, 20)}…</code></div>
+          <div><span>attestor vkh</span><code>{datum.attestor.slice(0, 20)}…</code></div>
+          <div><span>deadline</span><code>{new Date(datum.deadline).toISOString()}</code></div>
+          <div><span>outpoint</span><code>{utxo.input.txHash}#{utxo.input.outputIndex}</code></div>
+          <div className="wide"><span>tx</span><a href={scanTx(utxo.input.txHash)} target="_blank" rel="noreferrer">{utxo.input.txHash}</a></div>
+        </div>
+      </details>
+
+      {props.canAct && (
+        <div className="actions">
+          {!expired &&
+            datum.payouts.map((p) => (
+              <button
+                key={p.outcome}
+                className={proofs.has(p.outcome) ? "proven" : ""}
+                onClick={() => props.onSettle(p.outcome)}
+                disabled={props.busy}
+              >
+                Settle “{p.outcome}”{proofs.has(p.outcome) ? " · proof aboard" : ""}
+              </button>
+            ))}
+          {expired && (
+            <button className="warn" onClick={props.onRefund} disabled={props.busy}>
+              Refund to sponsor — deadline passed
+            </button>
+          )}
+        </div>
+      )}
+    </article>
   );
 }
 
