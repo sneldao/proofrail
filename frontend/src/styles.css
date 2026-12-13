@@ -1012,3 +1012,87 @@ code { color: var(--signal); font-size: .92em; }
   .reveal { opacity: 1 !important; transform: none !important; }
   .seal-rotor, .hero-seal-ring, .ticker-track, .rail-car, .stamp-inner, .log li, .meta-v.urgent { animation: none; }
 }
+
+/* ---------- conductor's note (first-visit orientation) ---------- */
+
+.onboard {
+  position: relative;
+  background: var(--sheet);
+  border: 1px dashed var(--rule);
+  border-radius: 6px;
+  padding: 1.4rem 1.5rem 1.3rem;
+  margin: 0 auto 1.6rem;
+  max-width: 780px;
+  box-shadow: 0 1px 0 rgba(44, 36, 27, 0.07);
+}
+.onboard-dismiss {
+  position: absolute;
+  top: .8rem;
+  right: .9rem;
+  font-family: var(--mono);
+  font-size: .64rem;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: none;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: .35rem .7rem;
+  cursor: pointer;
+}
+.onboard-dismiss:hover { color: var(--signal); border-color: var(--signal); }
+.onboard-head h2 {
+  font-family: var(--serif);
+  font-weight: 560;
+  font-size: 1.35rem;
+  margin: .3rem 0 .9rem;
+}
+.onboard-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .65rem;
+}
+.onboard-steps li {
+  display: flex;
+  gap: .9rem;
+  align-items: baseline;
+  font-size: .85rem;
+  color: var(--body);
+  line-height: 1.45;
+}
+.onboard-n {
+  font-size: .72rem;
+  color: var(--signal);
+  letter-spacing: .1em;
+  flex-shrink: 0;
+}
+
+/* ---------- skeleton cards while the ledger reads ---------- */
+
+.skeletons {
+  display: grid;
+  gap: 1.1rem;
+}
+.consist-skeleton {
+  height: 15rem;
+  border-radius: 6px;
+}
+@keyframes skeleton-shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--sheet-2) 25%,
+    var(--rule-soft) 50%,
+    var(--sheet-2) 75%
+  );
+  background-size: 800px 100%;
+  animation: skeleton-shimmer 1.6s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}

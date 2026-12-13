@@ -59,7 +59,7 @@ export function Guilloche() {
         for (let y = -ROW; y < h + ROW; y += ROW) {
           const rowPhase = y * 0.011 + f * 2.3;
           ctx.moveTo(0, y);
-          for (let x = 0; x <= w; x += 10) {
+          for (let x = 0; x <= w; x += 16) {
             ctx.lineTo(x, y + amp * Math.sin(x * freq + phase + rowPhase));
           }
         }
@@ -78,8 +78,8 @@ export function Guilloche() {
         const r = R * (0.55 + ring * 0.22);
         const lobes = 8 + ring * 4;
         ctx.beginPath();
-        for (let i = 0; i <= 720; i++) {
-          const a = (i / 720) * Math.PI * 2 + rot * (ring % 2 === 0 ? 1 : -1);
+        for (let i = 0; i <= 400; i++) {
+          const a = (i / 400) * Math.PI * 2 + rot * (ring % 2 === 0 ? 1 : -1);
           const rr = r * (1 + 0.06 * Math.sin(lobes * a));
           const x = cx + rr * Math.cos(a);
           const y = cy + rr * Math.sin(a);

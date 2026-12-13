@@ -46,6 +46,13 @@ export default function App() {
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
   const [tip, setTip] = useState<{ height: number; time: number } | null>(null);
+  const [onboarded, setOnboarded] = useState(() => {
+    try {
+      return localStorage.getItem("proofrail-onboarded") === "1";
+    } catch {
+      return false;
+    }
+  });
 
   // New-escrow form
   const [subjectId, setSubjectId] = useState("");
@@ -298,7 +305,9 @@ export default function App() {
             <span className="chip live-chip">{rows.length} live</span>
           </div>
           <p className="hero-note">
-            The rail is public — reads need no wallet. Sign to move a consist.
+            {wallet
+              ? "You're on the footplate — lock a vault or publish a verdict below."
+              : "The rail is public — reads need no wallet. Sign to move a consist."}
           </p>
           {wallet && (
             <div className="wallet-bar">
@@ -327,6 +336,19 @@ export default function App() {
         </div>
       </header>
 
+      {!onboarded && (
+        <OnboardNote
+          onDismiss={() => {
+            setOnboarded(true);
+            try {
+              localStorage.setItem("proofrail-onboarded", "1");
+            } catch {
+              /* private mode — it will simply show again next visit */
+            }
+          }}
+        />
+      )}
+
       <Ticker items={tickerItems} />
 
       <section>
@@ -351,7 +373,12 @@ export default function App() {
             if (el) scrollToElement(el);
           }}
         />
-        {loading && <p className="dim">Reading the ledger…</p>}
+        {loading && (
+          <div className="skeletons" aria-label="Reading the ledger">
+            <div className="skeleton consist-skeleton" />
+            <div className="skeleton consist-skeleton" />
+          </div>
+        )}
         {!loading && rows.length === 0 && (
           <div className="empty">
             <Seal seed="proofrail-empty" size={72} tone="var(--muted)" />
@@ -417,6 +444,36 @@ export default function App() {
       </footer>
       </main>
     </>
+  );
+}
+
+// First-visit orientation — a platform notice in the timetable register.
+// Shown once (localStorage), dismissible, and gone forever after. It teaches
+// the three-beat mental model without a wizard.
+function OnboardNote({ onDismiss }: { onDismiss: () => void }) {
+  const steps: [string, string][] = [
+    ["01", "Read the rail — every consist, countdown and verdict is public chain data. No wallet needed."],
+    ["02", "Connect a CIP-30 wallet — Lace, Eternl, Typhon. In the demo one wallet plays sponsor, attestor and beneficiary."],
+    ["03", "Publish a verdict — the attestation UTxO settles the vault, or the deadline refunds it. The consist moves."],
+  ];
+  return (
+    <aside className="onboard" role="note" aria-label="How to read the rail">
+      <button className="onboard-dismiss" onClick={onDismiss} aria-label="Dismiss orientation">
+        noted — begin reading
+      </button>
+      <div className="onboard-head">
+        <span className="section-kicker">Conductor&rsquo;s note</span>
+        <h2>Three beats, then the rail runs itself</h2>
+      </div>
+      <ol className="onboard-steps">
+        {steps.map(([n, text]) => (
+          <li key={n}>
+            <span className="onboard-n mono">{n}</span>
+            <span>{text}</span>
+          </li>
+        ))}
+      </ol>
+    </aside>
   );
 }
 
