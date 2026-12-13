@@ -3,6 +3,34 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ProofRail — attestation-gated escrow on Cardano</title>
+    <meta name="description" content="ProofRail is a settlement rail for proof-gated payments on Cardano: ADA locked in an on-chain vault pays out only when a designated attestor's signed attestation is consumed in the settlement transaction — or refunds permissionlessly after the deadline. Live on preprod." />
+    <meta name="theme-color" content="#1d1509" />
+    <link rel="canonical" href="https://proofrail.pages.dev/" />
+
+    <!-- Icons -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ProofRail" />
+    <meta property="og:title" content="ProofRail — attestation-gated escrow on Cardano" />
+    <meta property="og:description" content="Value locked on-chain releases only against a signed attestation — or refunds itself after the deadline. No admin key. No oracle. Live on preprod." />
+    <meta property="og:url" content="https://proofrail.pages.dev/" />
+    <meta property="og:image" content="https://proofrail.pages.dev/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="ProofRail — the ledger & the line: attestation-gated escrow on Cardano" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ProofRail — attestation-gated escrow on Cardano" />
+    <meta name="twitter:description" content="Value locked on-chain releases only against a signed attestation — or refunds itself after the deadline." />
+    <meta name="twitter:image" content="https://proofrail.pages.dev/og.png" />
+
     <!-- Mesh's dependency tree references Node globals; provide minimal
          browser shims before any module evaluates. -->
     <script>
@@ -17,7 +45,6 @@
         nextTick: (fn, ...args) => setTimeout(() => fn(...args), 0),
       };
     </script>
-    <title>ProofRail — attestation-gated escrow on Cardano</title>
     <style>html,body{background:#1d1509}</style>
   </head>
   <body>
