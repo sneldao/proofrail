@@ -54,6 +54,13 @@ the escrow datum. Because only the attestor's key can spend that UTxO, the attes
 unforgeable — and because the vault is an eUTXO with an immutable datum, the payout table,
 deadline and refund path cannot be changed after funding.</p>
 
+<p>ProofRail does not remove trust — it <b>structuralizes</b> it: one designated,
+pluggable credential (swappable by datum through ContractsLibrary's
+<code>authorization.is_authorized</code>), consumed atomically in the settlement,
+with funds never hostage to an operator. A dishonest attestor is a governance
+problem for the venue that chose it, not a protocol exploit — and the deadline
+refund bounds the damage either way.</p>
+
 <p><span class="tag">Aiken validator</span><span class="tag">MeshJS SDK</span>
 <span class="tag">contracts-library</span><span class="tag">Yaci DevKit e2e</span>
 <span class="tag">preprod live</span><span class="tag">public rail UI</span></p>
@@ -67,7 +74,7 @@ deadline and refund path cannot be changed after funding.</p>
   <b>audit-contest-demo</b> (AWAITING PROOF).</figcaption>
 </figure>
 
-<h2>Why it wins</h2>
+<h2>How it maps to the judging criteria</h2>
 <table>
   <tr><th>Axis</th><th>Evidence</th></tr>
   <tr><td>Technical execution</td><td>Custom Aiken spending validator with 11 unit tests; off-chain
@@ -76,7 +83,9 @@ deadline and refund path cannot be changed after funding.</p>
   <tr><td>Innovation</td><td>Attestation-as-consumed-UTxO is a settlement primitive Cardano expresses
     more cleanly than account-model chains: atomicity is ledger-enforced, replay is impossible
     (the attestation UTxO is destroyed on settlement), and refund is permissionless by validity
-    range — no admin key, no upgrade path, no oracle to bribe.</td></tr>
+    range — no admin key, no upgrade path, no oracle to bribe. Where oracle-feed UTxOs exist,
+    ProofRail generalizes the pattern into a reusable settlement rail: pluggable attestor
+    credentials, arbitrary payout tables, any asset.</td></tr>
   <tr><td>Real-world use</td><td>Bounties and grants paid against deliverable attestations; agent-work
     escrow where a verifier signs completion; milestone tranches; prediction/settlement markets
     where resolution is a signed attestation rather than a price feed.</td></tr>
@@ -87,12 +96,13 @@ deadline and refund path cannot be changed after funding.</p>
 <h2>How it makes money</h2>
 <table class="money">
   <tr><th>Stream</th><th>Mechanism</th><th>Why it's credible</th></tr>
-  <tr><td>Settlement fee</td><td>The validator only requires <i>an</i> output ≥ vault value to the
-    beneficiary — it does not constrain other outputs. A protocol treasury output (e.g. 0.5–1% or a
-    flat fee) rides along in every settlement tx at zero extra cost. Sponsors opt in by including
-    the treasury credential; the fee is enforced socially/by attestor policy, not by extra
-    validator complexity.</td>
-    <td>Every settled escrow pays once; volume scales with usage, no token needed.</td></tr>
+  <tr><td>Settlement fee</td><td>Every settlement tx can carry a treasury output alongside the
+    beneficiary payout — the validator requires <i>an</i> output ≥ vault value, it does not
+    constrain others. v1 deliberately ships the minimal trust surface; enforcing the fee
+    on-chain is a one-line validator change plus a script-hash bump at mainnet — a roadmap
+    item, not a redesign. Until then the convention is opt-in via attestor/sponsor policy.</td>
+    <td>Every settled escrow pays once; volume scales with usage, no token needed. The fee
+    mechanism is already proven by the same output-flexibility that makes refunds work.</td></tr>
   <tr><td>Attestor-as-a-service</td><td>Attestors (auditors, arbiters, AI verifiers) run the attestation
     issuer; ProofRail can operate a hosted attestor registry/SDK and take a per-attestation or
     per-escrow cut.</td>
