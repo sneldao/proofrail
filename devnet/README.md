@@ -14,14 +14,16 @@ It is a development/testing tool, never deployed, which is why it fills the
 | Command | What it does |
 |---|---|
 | `just test` | **Self-contained.** Spins up a throwaway devnet, runs the integration test against it, then tears it down — one command, no `just dev` first. If `yaci-devkit` isn't installed, it skips and passes (so CI without it stays green). |
-| `just dev` | Start a **persistent** devnet (for iterating on transactions with the off-chain `create`/`redeem`) and write its connection details into `../.env`. Long-running — Ctrl-C to stop. |
+| `just dev` | Start a **persistent** devnet (for iterating on transactions with the off-chain `create`/`attest`/`settle`/`refund` flow) and write its connection details into `../.env`. Long-running — Ctrl-C to stop. |
 | `just clean` | Stop the devnet and clear the connection details from `../.env`. |
 | `just build` | No-op (a devnet has nothing to build). |
 
 `just test` drives the devnet lifecycle in `scripts/devnet-test.sh` (start →
 wait until the chain is advancing and the faucet can fund an address → run
-`integration.test.mjs` → always tear down). `just dev` is only for interactive
-work where you want a devnet to stay up.
+this component's `integration.test.mjs` smoke test → run the off-chain
+vitest suite, whose `contract.integration.test.ts` exercises the full
+create → attest → settle → refund round-trip → always tear down). `just dev`
+is only for interactive work where you want a devnet to stay up.
 
 ## How off-chain connects to it
 
@@ -65,7 +67,7 @@ or fund programmatically from off-chain via the admin API at `YACI_ADMIN_URL`
 
 ## Extending the test
 
-`integration.test.mjs` is dependency-free (Node's built-in `fetch`). It checks
-that the devnet serves protocol parameters and that the on-chain blueprint (if
-built) loads. Grow it into real deploy/spend round-trips as your protocol takes
-shape — add a `package.json` and a richer test runner if you outgrow plain Node.
+Two layers: `integration.test.mjs` (dependency-free Node, checks the devnet
+serves protocol parameters and the blueprint loads) and the richer
+`../off-chain/src/contract.integration.test.ts` (vitest, the full lifecycle
+round-trip). Grow the vitest one as the protocol takes shape.

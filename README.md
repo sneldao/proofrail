@@ -214,10 +214,14 @@ was copied or modified.
 ## Develop
 
 ```bash
-just build    # build all components (on-chain first, so the blueprint exists)
-just test     # build, then run every component's tests incl. Yaci devnet e2e
-just clean    # remove build artifacts
+just build      # build all components (on-chain first, so the blueprint exists)
+just test       # build, then run every component's tests incl. Yaci devnet e2e
+just frontend   # serve the preprod dApp locally on :5173
+just clean      # remove build artifacts
 ```
+
+Deploy the frontend: `cd frontend && npm run deploy:pages` →
+<https://proofrail.pages.dev> (Cloudflare Pages + same-origin Koios proxy).
 
 Toolchains: `aiken` (via aikup), `just`, Node.js, `yaci-devkit`.
 See [`AGENTS.md`](AGENTS.md) for the component contract.
