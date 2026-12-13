@@ -49,9 +49,10 @@ export function resolveProvider(): EscrowProvider {
       `https://cardano-preprod.blockfrost.io/api/v0/${key}`,
     );
   }
-  // Default: Koios via the Vite dev proxy (same-origin, no CORS, no key).
-  // For a deployed/static build set VITE_PROVIDER_URL to a CORS-enabled
-  // endpoint instead — the proxy only exists under `npm run dev`.
+  // Default: Koios via a same-origin proxy — the Vite dev proxy under
+  // `npm run dev`, or the Cloudflare Pages Function at /koios-api/ on the
+  // static deploy (frontend/functions/). Both need no key and no CORS.
+  // For other static hosts set VITE_PROVIDER_URL to a CORS-enabled endpoint.
   return koiosProvider(`${window.location.origin}/koios-api/`);
 }
 

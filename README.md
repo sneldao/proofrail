@@ -15,6 +15,19 @@ Built for the **Cardano DevX Hackathon** (10–13 Dec 2026) with
 (Aiken · MeshJS · Yaci DevKit) and composed with
 [`contracts-library`](https://github.com/input-output-hk/contracts-library).
 
+### Built with the DevX toolkit
+
+| Tool | How ProofRail uses it |
+|---|---|
+| `cardano-init` | Project scaffold; `just build` / `just test` contract kept intact (first commit is the generated project) |
+| ContractsLibrary | `authorization.is_authorized` pluggable-credential predicate for attestor auth — the same mechanism its vesting/settings/DAO contracts use |
+| Aiken | `escrow` spending validator + 11 unit tests |
+| MeshJS | Off-chain builders, CIP-30 wallet, Koios/Blockfrost providers |
+| Yaci DevKit | Ephemeral devnet e2e inside `just test` (create → attest → settle → refund) |
+
+Building on the official toolkit surfaced real friction — our honest field
+notes for the DevX team are in [`docs/devx-notes.md`](docs/devx-notes.md).
+
 ## Why this exists
 
 Every settlement system on Cardano today resolves through an oracle's word
@@ -109,11 +122,12 @@ designated key. The design system is documented in
 [`frontend/DESIGN.md`](frontend/DESIGN.md) — read it before changing the UI.
 
 ```bash
-cd frontend
-cp .env.example .env.local   # optional — dev proxy makes Koios keyless
-npm install
-npm run dev                  # builds ../off-chain, then vite on :5173
+just frontend   # installs deps, builds ../off-chain, serves on :5173
 ```
+
+(or `cd frontend && npm install && npm run dev` — `predev` rebuilds the
+off-chain bundle, and `blueprint/plutus.json` is committed so a fresh clone
+needs no `just build` first.)
 
 Chain data defaults to Koios through the dev server's same-origin proxy
 (Koios sends no CORS headers, so browsers can't reach it directly). For a
@@ -136,9 +150,12 @@ or a Demeter key — or `VITE_PROVIDER_KIND=blockfrost` + `VITE_PROVIDER_KEY`.
 
 ## Live demo
 
+**Hosted:** **https://proofrail.pages.dev** — the full rail, keyless
+(Cloudflare Pages + a same-origin Koios proxy in `frontend/functions/`;
+redeploy with `cd frontend && npm run deploy:pages`).
+
 The public rail is live on **preprod** with three consists covering every
-lifecycle state — open `frontend/` (`npm run dev`, see above) or any static
-host pointed at a CORS-enabled provider:
+lifecycle state — or run it locally with `just frontend`:
 
 | Consist | State | Vault | Deadline |
 |---|---|---|---|
@@ -191,7 +208,8 @@ was copied or modified.
 
 ## Team
 
-- _Solo entry — registered via the hackathon kickoff form._
+- Solo entry — [@sneldao](https://github.com/sneldao) on GitHub,
+  registered via the hackathon kickoff form.
 
 ## Develop
 
