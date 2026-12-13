@@ -105,7 +105,8 @@ drawn transit map whose consist you scroll LOCK → ATTEST → TERMINUS. Connect
 wallet (Lace, Eternl, Typhon, …) to lock a vault, publish an attestation,
 settle, or refund. In the demo the connected wallet acts as both sponsor and
 attestor; the on-chain rules are unchanged — the attestor is simply a
-designated key.
+designated key. The design system is documented in
+[`frontend/DESIGN.md`](frontend/DESIGN.md) — read it before changing the UI.
 
 ```bash
 cd frontend

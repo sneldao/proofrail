@@ -67,6 +67,10 @@ Transaction building & submission. It **consumes** `blueprint/plutus.json` and r
 
 A local throwaway chain for development and integration tests. Its `dev` is a **provider** of the `.env` connection vars. Official docs: https://devkit.yaci.xyz
 
+### Frontend — Vite + React (`frontend/`, TypeScript)
+
+The preprod dApp. Its design system is contractual: **`frontend/DESIGN.md`** defines the "Ledger & the Line" thesis, the token palette, the primitive inventory (seal, stamp, rail, barcode, ticker, route map, line overview), motion rules, and copy voice. Read it before touching `frontend/src/` — new UI must use existing primitives and tokens, and every animation needs a `prefers-reduced-motion` settled state.
+
 ## Specification (`spec/`)
 
 `spec/` holds the protocol's specification as plain Markdown: actors, assets, validators, transactions and invariants. It is the statement of intent the code is reviewed against. **Read the relevant spec before changing a validator or transaction, and update it in the same change.** If the code and the spec disagree, flag it rather than silently picking one.
