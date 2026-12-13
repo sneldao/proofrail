@@ -25,6 +25,10 @@
   li { margin-bottom: 1mm; }
   .small { font-size: 8.5pt; color:#666; }
   .money td:first-child { font-weight: 600; width: 34%; }
+  figure { margin: 4mm 0; }
+  figure img { width: 100%; border: 1px solid #c9cdd6; border-radius: 4px; display: block; }
+  figcaption { font-size: 8.5pt; color:#666; margin-top: 1.5mm; }
+  .rail { font-family: "SF Mono", Menlo, monospace; font-size: 8.5pt; }
 </style>
 </head>
 <body>
@@ -52,7 +56,16 @@ deadline and refund path cannot be changed after funding.</p>
 
 <p><span class="tag">Aiken validator</span><span class="tag">MeshJS SDK</span>
 <span class="tag">contracts-library</span><span class="tag">Yaci DevKit e2e</span>
-<span class="tag">preprod live</span></p>
+<span class="tag">preprod live</span><span class="tag">public rail UI</span></p>
+
+<figure>
+  <img src="ui-hero.png" alt="ProofRail frontend — the ledger &amp; the line" />
+  <figcaption>The live rail on preprod: every escrow is a consist on a
+  VAULT→TERMINUS track with a live countdown, state stamps and published
+  attestations — readable with no wallet. Shown: <b>bounty-ui-demo</b>
+  (PROOF ABOARD), <b>grant-expired-demo</b> (REFUND DUE),
+  <b>audit-contest-demo</b> (AWAITING PROOF).</figcaption>
+</figure>
 
 <h2>Why it wins</h2>
 <table>
@@ -67,8 +80,8 @@ deadline and refund path cannot be changed after funding.</p>
   <tr><td>Real-world use</td><td>Bounties and grants paid against deliverable attestations; agent-work
     escrow where a verifier signs completion; milestone tranches; prediction/settlement markets
     where resolution is a signed attestation rather than a price feed.</td></tr>
-  <tr><td>Completion</td><td>Working protocol, SDK, tests, frontend and live preprod deployment —
-    not a mock.</td></tr>
+  <tr><td>Completion</td><td>Working protocol, SDK, tests, a designed public rail UI and live
+    preprod deployment with three live consists in every lifecycle state — not a mock.</td></tr>
 </table>
 
 <h2>How it makes money</h2>

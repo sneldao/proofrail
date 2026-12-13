@@ -6,7 +6,9 @@ import { config as loadDotenv } from "dotenv";
 import {
   KoiosProvider,
   MeshWallet,
+  pubKeyAddress,
   resolvePaymentKeyHash,
+  serializeAddressObj,
 } from "@meshsdk/core";
 
 import { EscrowContract, type EscrowParams } from "../src/contract.js";
@@ -80,8 +82,14 @@ async function main() {
   await confirmed(provider, c1.txHash);
   console.log("open escrow:  ", c1.txHash);
 
+  // Publish at the attestor's *enterprise* address, not the wallet base
+  // address: the validator only checks the payment credential, and the
+  // frontend's public rail view scans the enterprise address derived from
+  // the attestor key hash — a base-address attestation would be invisible
+  // to anyone who hasn't connected that wallet.
+  const enterprise = serializeAddressObj(pubKeyAddress(vkh), 0);
   const a1 = await contract.issueAttestation({
-    attestorAddress: address,
+    attestorAddress: enterprise,
     subjectId: "bounty-ui-demo",
     outcome: "approved",
   });

@@ -134,6 +134,34 @@ or a Demeter key — or `VITE_PROVIDER_KIND=blockfrost` + `VITE_PROVIDER_KEY`.
 | Preprod deployment | Done — see table below |
 | Preprod e2e (create → attest → settle → refund) | Done — `npx tsx scripts/e2e-preprod.ts`, 5 txs confirmed |
 
+## Live demo
+
+The public rail is live on **preprod** with three consists covering every
+lifecycle state — open `frontend/` (`npm run dev`, see above) or any static
+host pointed at a CORS-enabled provider:
+
+| Consist | State | Vault | Deadline |
+|---|---|---|---|
+| `bounty-ui-demo` | PROOF ABOARD (`approved` attestation published, tx `0d08a072…`) | 5 ADA | ~24h from seeding |
+| `audit-contest-demo` | AWAITING PROOF | 2 ADA | ~48h from seeding |
+| `grant-expired-demo` | REFUND DUE (deadline passed) | 3 ADA | expired |
+
+Reads need no wallet — the rail, countdowns, stamps and attestation state
+are all public chain data. Connect any CIP-30 wallet on preprod to lock a
+vault, publish an attestation, settle, or refund. The seed scripts are
+reproducible: `off-chain/scripts/demo-seed.ts` (escrows + attestation) and
+`off-chain/scripts/attest-enterprise.ts <subjectId> [outcome]` (publish an
+attestation at the attestor's enterprise address so the public view sees it).
+
+## Judging criteria
+
+| Criterion | Where to look |
+|---|---|
+| Technical execution | `on-chain/validators/escrow.ak` + 11 Aiken tests; `just test` runs the full devnet e2e; preprod e2e in the Status table |
+| Innovation | Attestation-as-consumed-UTxO — spec `attestation`/`escrow` sections; atomicity is ledger-enforced, replay impossible by construction |
+| Real-world use | `spec/proofrail.md` threat model + use cases; money model in `pitch/proofrail-pitch.pdf` |
+| Completion | Validator deployed on preprod (addresses below), SDK + CLI + frontend + tests, live demo rail above |
+
 ## Preprod deployment
 
 The `escrow` spending validator is deployed to **preprod** as a reference
