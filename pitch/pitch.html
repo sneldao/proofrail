@@ -34,12 +34,20 @@
 <body>
 
 <h1>ProofRail</h1>
-<div class="sub">Attestation-gated conditional escrow on Cardano &nbsp;·&nbsp; Cardano DevX Hackathon 2026 &nbsp;·&nbsp; Team ProofRail</div>
+<div class="sub">Proof-gated payments for grants, bounties &amp; milestone work on Cardano &nbsp;·&nbsp; Cardano DevX Hackathon 2026 &nbsp;·&nbsp; Team ProofRail</div>
 
-<p><b>One line:</b> ProofRail is a settlement rail for proof-gated payments — ADA locked in an
-on-chain vault that pays out <i>only</i> when a designated attestor publishes a signed
-attestation for the agreed subject, and refunds automatically after a deadline. No oracle
-middleware, no trusted intermediary, no new token.</p>
+<p><b>One line:</b> ProofRail is the settlement rail for work that should only be paid
+against proof — grant milestones, bounty payouts and agent-work escrow where funds
+release <i>only</i> when a designated attestor publishes a signed verdict for the agreed
+deliverable, and refund automatically after a deadline. No platform middleman, no
+"trust me bro" approval, no new token.</p>
+
+<p><b>The customer is already there.</b> Grant programs and bounty platforms already
+employ the reviewer — what they lack is a settlement rail that pays on proof instead
+of promises. ProofRail is that rail: the sponsor locks a vault, the program's
+attestor signs the verdict, and the ledger enforces the release. The escrow primitive
+underneath is what makes it trustless — and what lets the same machinery extend to
+milestone tranches, freelance escrow and agent-work verification without redesign.</p>
 
 <h2>What it does</h2>
 <div class="flow">sponsor locks vault ──► attestor publishes attestation UTxO ──► settle tx consumes both
@@ -86,9 +94,12 @@ refund bounds the damage either way.</p>
     range — no admin key, no upgrade path, no oracle to bribe. Where oracle-feed UTxOs exist,
     ProofRail generalizes the pattern into a reusable settlement rail: pluggable attestor
     credentials, arbitrary payout tables, any asset.</td></tr>
-  <tr><td>Real-world use</td><td>Bounties and grants paid against deliverable attestations; agent-work
-    escrow where a verifier signs completion; milestone tranches; prediction/settlement markets
-    where resolution is a signed attestation rather than a price feed.</td></tr>
+  <tr><td>Real-world use</td><td><b>First wedge — grant &amp; bounty programs:</b> milestone
+    tranches released on reviewer-signed verdicts; bounty payouts that can't be disputed
+    after the fact. <b>Second — agent-work escrow:</b> autonomous agents post work, a
+    verifier attests completion, funds release without a human escrow agent.
+    <b>Expansion —</b> freelance milestone payments, prediction/settlement markets where
+    resolution is a signed attestation rather than a price feed.</td></tr>
   <tr><td>Completion</td><td>Working protocol, SDK, tests, a designed public rail UI and live
     preprod deployment with three live consists in every lifecycle state — not a mock.</td></tr>
 </table>
@@ -96,13 +107,14 @@ refund bounds the damage either way.</p>
 <h2>How it makes money</h2>
 <table class="money">
   <tr><th>Stream</th><th>Mechanism</th><th>Why it's credible</th></tr>
-  <tr><td>Settlement fee</td><td>Every settlement tx can carry a treasury output alongside the
-    beneficiary payout — the validator requires <i>an</i> output ≥ vault value, it does not
-    constrain others. v1 deliberately ships the minimal trust surface; enforcing the fee
-    on-chain is a one-line validator change plus a script-hash bump at mainnet — a roadmap
-    item, not a redesign. Until then the convention is opt-in via attestor/sponsor policy.</td>
-    <td>Every settled escrow pays once; volume scales with usage, no token needed. The fee
-    mechanism is already proven by the same output-flexibility that makes refunds work.</td></tr>
+  <tr><td>Settlement fee</td><td><b>Convention: 1% of released vault value</b>, carried as a
+    treasury output in the settlement tx. The validator requires <i>an</i> output ≥ vault
+    value and does not constrain others — so the fee rides for free today; enforcing it
+    on-chain is a one-line validator change plus a script-hash bump at mainnet (roadmap,
+    not redesign). Programs adopt it as policy from day one.</td>
+    <td>Every settled escrow pays once; a $10k grant milestone pays $100. Volume scales
+    with usage, no token needed — and the mechanism is already proven by the same
+    output-flexibility that makes refunds work.</td></tr>
   <tr><td>Attestor-as-a-service</td><td>Attestors (auditors, arbiters, AI verifiers) run the attestation
     issuer; ProofRail can operate a hosted attestor registry/SDK and take a per-attestation or
     per-escrow cut.</td>
@@ -129,10 +141,12 @@ refund bounds the damage either way.</p>
 <h2>Roadmap</h2>
 <ul>
   <li><b>Now:</b> escrow + attestation rail, SDK, frontend, preprod live.</li>
-  <li><b>Next:</b> treasury-fee output convention + attestor registry; multi-asset vaults (native
-    tokens) — the validator is asset-agnostic already.</li>
-  <li><b>Then:</b> commit–reveal sealed-bid auctions settling through the same rail; vesting
-    schedules via contracts-library's <code>linear_vesting</code> lifecycle.</li>
+  <li><b>Next:</b> onboard the first grant/bounty program as design partner; treasury-fee
+    output convention + attestor registry; multi-asset vaults (native tokens) — the
+    validator is asset-agnostic already.</li>
+  <li><b>Then:</b> agent-work escrow integrations (verifier-signed completion attestations);
+    commit–reveal sealed-bid auctions settling through the same rail; vesting schedules
+    via contracts-library's <code>linear_vesting</code> lifecycle.</li>
 </ul>
 
 <p class="small">Repo: github.com/sneldao/proofrail · Team: ProofRail · All code, spec and tests in the

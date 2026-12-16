@@ -1,14 +1,18 @@
 # ProofRail
 
-**Attestation-gated settlement on Cardano.** ProofRail is a conditional
-escrow primitive: value locked at a script address is released only when a
-designated attestor's signed attestation is consumed in the same
-transaction that settles it — or refunded to the sponsor after a deadline
-nobody can extend.
+**Proof-gated payments for grants, bounties and milestone work on
+Cardano.** A sponsor locks funds that pay out only when a designated
+attestor's signed verdict is consumed in the same transaction that
+settles them — or refunds to the sponsor after a deadline nobody can
+extend. No platform middleman, no "trust me bro" milestone approval.
 
-The eUTXO-native form of proof-gated settlement: the attestation is a
-UTxO whose consumption *is* the authorization. No admin key, no upgrade
-path, no operator goodwill — the proof is the authority.
+Under the hood it's an escrow primitive: value locked at a script
+address is released only when the attestation — itself a UTxO — is
+consumed by the settlement transaction. No admin key, no upgrade path,
+no operator goodwill: the proof is the authority. But the product is
+the wedge, not the primitive: **grant programs, bounty platforms and
+agent-work escrow are the first customers**, and the rail is what makes
+their milestone payments trustless.
 
 Built for the **Cardano DevX Hackathon** (10–13 Dec 2026) with
 [`cardano-init`](https://github.com/input-output-hk/cardano-init)
@@ -31,18 +35,24 @@ notes for the DevX team are in [`docs/devx-notes.md`](docs/devx-notes.md).
 ## Why this exists
 
 Every settlement system on Cardano today resolves through an oracle's word
-or a multisig's say-so. ProofRail makes the resolution artifact itself the
-settlement precondition: a market, bounty, grant milestone or auction pot
-can pay out only against a fresh, attestor-signed verdict bound to that
-exact escrow — and can always be refunded if the attestor goes silent.
+or a multisig's say-so — or through a platform that takes a cut and still
+decides disputes opaquely. ProofRail makes the resolution artifact itself
+the settlement precondition: a grant milestone, bounty payout or agent-work
+escrow can release only against a fresh, attestor-signed verdict bound to
+that exact escrow — and can always be refunded if the attestor goes silent.
 
-The long-term direction is a Cardano settlement rail for proof-gated
-markets: the same role proof-verification plays in settlement layers on
-other chains, expressed natively for eUTXO — attestation-as-consumed-UTxO
-rather than contract-to-contract calls. ProofRail is designed as a
-settlement primitive other products can build on: a proof-gated market or
-escrow experience on Cardano gets its release logic from this rail rather
-than reimplementing it.
+**The wedge:** grant programs and bounty platforms already have the
+attestor (their reviewers); what they lack is a settlement rail that
+pays on proof instead of promises. ProofRail is that rail — and because
+it's a primitive, the same vault/attestation machinery extends to
+milestone tranches, prediction-market resolution and agent escrow
+networks without redesign.
+
+**The business:** programs pay a settlement fee on released value
+(convention in v1 — the validator deliberately doesn't constrain extra
+outputs; on-chain enforcement is a one-line roadmap item), attestors can
+be offered as a service for programs without their own reviewers, and
+ecosystems can white-label the rail for their own grant/bounty programs.
 
 ## Protocol in one paragraph
 
