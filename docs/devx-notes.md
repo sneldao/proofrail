@@ -91,3 +91,14 @@ below was hit for real — each item links the workaround that shipped.
    current epoch translate — the devnet should be *more* faithful, not less.
 4. Ship (or document) an official MeshJS browser shim for `crypto`.
 5. Surface `MempoolTxTooSlow` with actionable detail.
+
+6. **CJS circular requires break under Rollup, not Node.** Post-hackathon we
+   found `@harmoniclabs/cbor` has a require cycle
+   (`CborString → Cbor/index → SubCborRef → CborString`). Node resolves it by
+   entry order; `vite build` evaluated the modules in the unlucky order and
+   the entire bundle crashed at eval (`Class extends value undefined`) — a
+   blank page in production while `vite dev` worked fine. We patched the
+   installed file via `frontend/scripts/patch-cbor-cycle.mjs` (defers the
+   require into the two methods that use it). Lesson for the toolkit:
+   cardano-init's frontend story should include a *production build smoke
+   test* — `vite dev` passing is not evidence the deployed bundle works.

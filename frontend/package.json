@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "npm --prefix ../off-chain run build",
+    "predev": "node scripts/patch-cbor-cycle.mjs && npm --prefix ../off-chain run build",
     "dev": "vite",
-    "prebuild": "npm --prefix ../off-chain run build",
+    "prebuild": "node scripts/patch-cbor-cycle.mjs && npm --prefix ../off-chain run build",
     "build": "vite build",
     "preview": "vite preview",
-    "deploy:pages": "npm run build && cp -R functions dist/ && wrangler pages deploy dist --project-name proofrail"
+    "deploy:pages": "npm run build && cp -R functions dist/ && wrangler pages deploy dist --project-name proofrail",
+    "postinstall": "node scripts/patch-cbor-cycle.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.2",
