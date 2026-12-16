@@ -277,7 +277,7 @@ export default function App() {
       <header className="masthead">
         <div className="masthead-main">
           <div className="masthead-kicker">
-            <span>Cardano · eUTXO settlement instrument</span>
+            <span>Cardano · eUTXO settlement rail</span>
             <span className="kicker-clock">
               LEDGER {new Date(now).toISOString().slice(11, 19)} UTC
             </span>
@@ -286,11 +286,11 @@ export default function App() {
           <h1 className="wordmark">
             Proof<span className="wordmark-rail">Rail</span>
           </h1>
-          <p className="wordmark-sub">attestation-gated conditional escrow</p>
+          <p className="wordmark-sub">proof-gated milestone payments</p>
           <p className="tagline">
-            ADA locked in a vault pays out <em>only</em> when the attestor&rsquo;s
-            verdict is consumed in the same transaction — otherwise it refunds
-            itself after the deadline.
+            A grant tranche, bounty payout or agent deliverable pays out{' '}
+            <em>only</em> when the attestor&rsquo;s verdict is consumed in the
+            same transaction — otherwise it refunds itself after the deadline.
           </p>
           <div className="hero-actions">
             {!wallet && (
@@ -410,7 +410,7 @@ export default function App() {
               <label>Deadline (hours) <input value={deadlineHours} onChange={(e) => setDeadlineHours(e.target.value)} /></label>
               <label>Beneficiary address <input value={beneficiary} onChange={(e) => setBeneficiary(e.target.value)} /></label>
             </div>
-            <p className="dim">Payouts: <code>approved</code> → beneficiary, <code>rejected</code> → sponsor. You are sponsor and attestor.</p>
+            <p className="dim">Subjects name the work — <code>grant-m2</code>, <code>bounty-42</code>, <code>agent-task-7</code>. Payouts: <code>approved</code> → beneficiary, <code>rejected</code> → sponsor. You are sponsor and attestor.</p>
             <button onClick={create} disabled={busy || !subjectId.trim()}>Lock vault</button>
           </section>
 
@@ -452,7 +452,7 @@ export default function App() {
 // the three-beat mental model without a wizard.
 function OnboardNote({ onDismiss }: { onDismiss: () => void }) {
   const steps: [string, string][] = [
-    ["01", "Read the rail — every consist, countdown and verdict is public chain data. No wallet needed."],
+    ["01", "Read the rail — every consist is a milestone waiting on its verdict: public chain data, no wallet needed."],
     ["02", "Connect a CIP-30 wallet — Lace, Eternl, Typhon. In the demo one wallet plays sponsor, attestor and beneficiary."],
     ["03", "Publish a verdict — the attestation UTxO settles the vault, or the deadline refunds it. The consist moves."],
   ];
