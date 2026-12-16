@@ -48,6 +48,12 @@ function splitChars(root: HTMLElement): HTMLElement[] {
   return chars;
 }
 
+/** Re-measure ScrollTriggers after the rail folio re-enters the layout. */
+export function refreshMotion() {
+  if (!inited) return;
+  ScrollTrigger.refresh();
+}
+
 export function initMotion() {
   if (inited) return;
   inited = true;

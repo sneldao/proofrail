@@ -12,14 +12,29 @@ import type { EscrowProvider } from "proofrail-off-chain";
 
 import { connectWallet, resolveProvider, type ConnectedWallet } from "./chain";
 import { Guilloche } from "./guilloche";
-import { initMotion, scrollToElement } from "./motion";
+import { initMotion, refreshMotion, scrollToElement } from "./motion";
 import {
   attestedOutcomes,
   escrowScriptAddress,
+  loadEscrowHistory,
   loadEscrows,
   utxoLabel,
+  type ClosedEscrow,
   type PublicEscrow,
 } from "./read";
+import {
+  buildDirectory,
+  buildLedgerMilestones,
+  buildProgramSummary,
+} from "./program-data";
+import {
+  Directory,
+  FolioTabs,
+  MilestoneLedger,
+  ProgramOps,
+  ProgramStrip,
+  type FolioTab,
+} from "./program-console";
 import { Rail, countdown } from "./rail";
 import { Seal } from "./seal";
 import { Barcode } from "./barcode";
@@ -46,6 +61,12 @@ export default function App() {
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
   const [tip, setTip] = useState<{ height: number; time: number } | null>(null);
+  const [history, setHistory] = useState<ClosedEscrow[]>([]);
+  const [tab, setTab] = useState<FolioTab>(() => {
+    const h = window.location.hash.replace("#", "");
+    return h === "ledger" || h === "directory" || h === "ops" ? h : "rail";
+  });
+  const [selectedCredential, setSelectedCredential] = useState<string | null>(null);
   const [onboarded, setOnboarded] = useState(() => {
     try {
       return localStorage.getItem("proofrail-onboarded") === "1";
@@ -114,6 +135,7 @@ export default function App() {
     );
     setRows(enriched);
     setLoading(false);
+    void loadEscrowHistory(escrowScriptAddress(p)).then(setHistory);
   }, []);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -239,6 +261,42 @@ export default function App() {
 
   const scriptAddress = provider ? escrowScriptAddress(provider) : "";
 
+  const milestones = buildLedgerMilestones(rows, history, now);
+  const summary = buildProgramSummary(milestones);
+  const directory = buildDirectory(milestones);
+
+  const gotoTab = useCallback((t: FolioTab) => {
+    setTab(t);
+    if (window.location.hash !== `#${t}`) {
+      window.history.replaceState(null, "", `#${t}`);
+    }
+    if (t === "rail") requestAnimationFrame(() => refreshMotion());
+  }, []);
+
+  useEffect(() => {
+    const onHash = () => {
+      const h = window.location.hash.replace("#", "");
+      if (h === "rail" || h === "ledger" || h === "directory" || h === "ops") {
+        setTab(h);
+      }
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const viewOnRail = (idx: number) => {
+    gotoTab("rail");
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`consist-${idx}`);
+      if (el) scrollToElement(el);
+    });
+  };
+
+  const openBeneficiary = (credential: string) => {
+    setSelectedCredential(credential);
+    gotoTab("directory");
+  };
+
   const vaulted = rows.reduce((acc, r) => {
     const v = r.utxo.output.amount.find((a) => a.unit === "lovelace");
     return acc + (v ? Number(v.quantity) : 0);
@@ -249,6 +307,7 @@ export default function App() {
     tip ? `BLOCK ${new Date(tip.time * 1000).toISOString().slice(11, 19)} UTC` : "",
     `CONSISTS ${rows.length}`,
     `VAULTED ${(vaulted / 1e6).toFixed(2)} ADA`,
+    `SETTLED ${summary.settledCount} · ${(Number(summary.releasedLovelace) / 1e6).toFixed(0)} ADA`,
     scriptAddress ? `SCRIPT ${short(scriptAddress, 10)}` : "",
   ].filter(Boolean) as string[];
 
@@ -305,9 +364,17 @@ export default function App() {
             <span className="chip live-chip">{rows.length} live</span>
           </div>
           <p className="hero-note">
-            {wallet
-              ? "You're on the footplate — lock a vault or publish a verdict below."
-              : "The rail is public — reads need no wallet. Sign to move a consist."}
+            {wallet ? (
+              <>
+                You're on the footplate —{" "}
+                <button className="hero-note-link" onClick={() => gotoTab("ops")}>
+                  open Program Ops
+                </button>{" "}
+                to lock a vault or publish a verdict.
+              </>
+            ) : (
+              "The rail is public — reads need no wallet. Sign to move a consist."
+            )}
           </p>
           {wallet && (
             <div className="wallet-bar">
@@ -351,6 +418,18 @@ export default function App() {
 
       <Ticker items={tickerItems} />
 
+      <ProgramStrip summary={summary} />
+
+      <FolioTabs
+        tab={tab}
+        milestoneCount={milestones.length}
+        participantCount={directory.beneficiaries.length + directory.attestors.length}
+        onSelect={gotoTab}
+      />
+
+      {/* The rail folio stays mounted — RouteMap's GSAP ScrollTrigger binds to
+          its DOM — and is hidden rather than unmounted when other folios show. */}
+      <div className={tab === "rail" ? "" : "folio-hidden"}>
       <section>
         <div className="section-head reveal">
           <span className="section-kicker">§ The line</span>
@@ -399,43 +478,50 @@ export default function App() {
           />
         ))}
       </section>
+      </div>
 
-      {wallet && contract && (
-        <>
-          <section className="panel reveal">
-            <h2 className="panel-title"><span className="step">01</span> Consist builder — lock a vault</h2>
-            <div className="grid">
-              <label>Subject ID <input value={subjectId} onChange={(e) => setSubjectId(e.target.value)} placeholder="bounty-42" /></label>
-              <label>Amount (ADA) <input value={amountAda} onChange={(e) => setAmountAda(e.target.value)} /></label>
-              <label>Deadline (hours) <input value={deadlineHours} onChange={(e) => setDeadlineHours(e.target.value)} /></label>
-              <label>Beneficiary address <input value={beneficiary} onChange={(e) => setBeneficiary(e.target.value)} /></label>
-            </div>
-            <p className="dim">Subjects name the work — <code>grant-m2</code>, <code>bounty-42</code>, <code>agent-task-7</code>. Payouts: <code>approved</code> → beneficiary, <code>rejected</code> → sponsor. You are sponsor and attestor.</p>
-            <button onClick={create} disabled={busy || !subjectId.trim()}>Lock vault</button>
-          </section>
-
-          <section className="panel reveal">
-            <h2 className="panel-title"><span className="step">02</span> Attestation wire — publish a verdict</h2>
-            <div className="grid">
-              <label>Subject ID <input value={attestSubject} onChange={(e) => setAttestSubject(e.target.value)} /></label>
-              <label>Outcome
-                <select value={attestOutcome} onChange={(e) => setAttestOutcome(e.target.value)}>
-                  <option value="approved">approved</option>
-                  <option value="rejected">rejected</option>
-                </select>
-              </label>
-              <label>Attestor address <input value={attestFor} onChange={(e) => setAttestFor(e.target.value)} /></label>
-            </div>
-            <button onClick={attest} disabled={busy || !attestSubject.trim()}>Publish attestation</button>
-          </section>
-        </>
+      {tab === "ledger" && (
+        <MilestoneLedger
+          milestones={milestones}
+          now={now}
+          onOpenBeneficiary={openBeneficiary}
+          onViewOnRail={viewOnRail}
+        />
       )}
 
-      {log.length > 0 && (
-        <section className="panel reveal">
-          <h2 className="panel-title">Signal log</h2>
-          <ul className="log">{log.map((l) => <li key={l}>{l}</li>)}</ul>
-        </section>
+      {tab === "directory" && (
+        <Directory
+          directory={directory}
+          selected={selectedCredential}
+          onSelect={setSelectedCredential}
+        />
+      )}
+
+      {tab === "ops" && (
+        <ProgramOps
+          summary={summary}
+          wallet={wallet}
+          busy={busy}
+          liveRows={rows}
+          subjectId={subjectId}
+          amountAda={amountAda}
+          deadlineHours={deadlineHours}
+          beneficiary={beneficiary}
+          attestSubject={attestSubject}
+          attestOutcome={attestOutcome}
+          attestFor={attestFor}
+          log={log}
+          setSubjectId={setSubjectId}
+          setAmountAda={setAmountAda}
+          setDeadlineHours={setDeadlineHours}
+          setBeneficiary={setBeneficiary}
+          setAttestSubject={setAttestSubject}
+          setAttestOutcome={setAttestOutcome}
+          setAttestFor={setAttestFor}
+          onConnect={connect}
+          onCreate={create}
+          onAttest={attest}
+        />
       )}
 
       <footer className="foot">

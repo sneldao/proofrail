@@ -12,6 +12,12 @@ import {
   type DecodedEscrowDatum,
   type EscrowProvider,
 } from "proofrail-off-chain";
+import {
+  parseKoiosHistoryTxs,
+  type ClosedEscrow,
+} from "./program-data";
+
+export type { ClosedEscrow };
 
 // Public, wallet-free reads of the rail: the escrow script address, every
 // live vault UTxO with its decoded datum and lock time, and which attestation
@@ -119,4 +125,58 @@ export async function attestedOutcomes(
 
 export function utxoLabel(utxo: UTxO): string {
   return `${utxo.input.txHash.slice(0, 12)}…#${utxo.input.outputIndex}`;
+}
+
+// --- chain history (settled/refunded vaults) ---------------------------------
+//
+// Live rail reads go through the provider abstraction; history needs raw
+// tx_info with inputs + scripts, which only the Koios path can give us
+// cheaply. On a Blockfrost provider the history simply degrades to none.
+
+export function resolveKoiosBaseUrl(): string | null {
+  const url = ((import.meta.env.VITE_PROVIDER_URL as string | undefined) ?? "").trim();
+  if (url !== "") {
+    const absolute = url.startsWith("/") ? `${window.location.origin}${url}` : url;
+    if (!absolute.includes("koios")) return null;
+    return absolute.endsWith("/") ? absolute : `${absolute}/`;
+  }
+  const kind = ((import.meta.env.VITE_PROVIDER_KIND ?? "koios") as string).toLowerCase();
+  if (kind === "blockfrost") return null;
+  return `${window.location.origin}/koios-api/`;
+}
+
+export async function loadEscrowHistory(scriptAddress: string): Promise<ClosedEscrow[]> {
+  try {
+    const base = resolveKoiosBaseUrl();
+    if (!base) return [];
+    const txRes = await fetch(`${base}address_txs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ _addresses: [scriptAddress] }),
+    });
+    if (!txRes.ok) return [];
+    const list: unknown = await txRes.json();
+    const hashes = (Array.isArray(list) ? list : [])
+      .map((t) =>
+        typeof t === "string"
+          ? t
+          : typeof t === "object" && t !== null && typeof (t as { tx_hash?: unknown }).tx_hash === "string"
+            ? (t as { tx_hash: string }).tx_hash
+            : undefined,
+      )
+      .filter((h): h is string => !!h)
+      .slice(0, 50);
+    if (hashes.length === 0) return [];
+
+    const infoRes = await fetch(`${base}tx_info`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ _tx_hashes: hashes, _inputs: true, _scripts: true }),
+    });
+    if (!infoRes.ok) return [];
+    const txs: unknown = await infoRes.json();
+    return parseKoiosHistoryTxs(Array.isArray(txs) ? txs : [], scriptAddress);
+  } catch {
+    return [];
+  }
 }

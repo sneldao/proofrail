@@ -221,6 +221,16 @@ was copied or modified.
 - Solo entry — [@sneldao](https://github.com/sneldao) on GitHub,
   registered via the hackathon kickoff form.
 
+## Ecosystem & sibling projects
+
+ProofRail is the public Cardano eUTXO rail in a wider proof-gated
+settlement stack — same thesis, one attestation seam `(subject_id,
+outcome, evidence_hash/nonce)`, no monorepo. The full map of rails,
+demand, identity and attestor supply is in
+[`docs/ECOSYSTEM-STRATEGY.md`](docs/ECOSYSTEM-STRATEGY.md). The Program
+Console (capital strip, milestone ledger, directory, ops desk) surfaces
+it on [proofrail.pages.dev](https://proofrail.pages.dev).
+
 ## Develop
 
 ```bash
