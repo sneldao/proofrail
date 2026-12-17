@@ -38,6 +38,15 @@ pub type Payout {
   beneficiary: Credential,
 }
 
+/// Optional protocol settlement fee, enforced on `Settle` only (never on
+/// `Refund`). `bps` is basis points of the vault's lovelace (100 = 1%,
+/// max 10_000). Fee applies to lovelace only — native tokens always
+/// transfer to the beneficiary intact.
+pub type FeeConfig {
+  recipient: Credential,
+  bps: Int,
+}
+
 /// Immutable escrow state, written once at lock time.
 pub type EscrowDatum {
   /// Refund recipient. Only their *payment credential* is paid; stake
@@ -53,6 +62,9 @@ pub type EscrowDatum {
   /// POSIX milliseconds. `Settle` requires a validity range entirely before
   /// this; `Refund` requires one entirely after.
   deadline: Int,
+  /// Optional settlement fee charged on `Settle` only. `Refund` always
+  /// returns the full vault to the sponsor — a dead attestor never earns.
+  fee: Option<FeeConfig>,
 }
 
 /// Actions on an escrow UTxO.
@@ -129,17 +141,64 @@ fn validate_settle(d: EscrowDatum, vault: Assets, tx: Transaction) -> Bool {
   expect Some(payout) =
     list.find(d.payouts, fn(p) { p.outcome == outcome })
 
-  // Some output must pay at least the full vault value to the beneficiary's
-  // payment credential.
+  // Settlement fee: when the datum carries one, the lovelace cut is
+  // enforced on-chain. Native tokens always pay the beneficiary intact.
   let beneficiary = payout.beneficiary
-  expect
-    list.any(
-      outputs,
-      fn(output) {
-        output.address.payment_credential == beneficiary
-          && covers(output.value, vault)
-      },
-    )
+  when d.fee is {
+    None ->
+      expect
+        list.any(
+          outputs,
+          fn(output) {
+            output.address.payment_credential == beneficiary
+              && covers(output.value, vault)
+          },
+        )
+    Some(FeeConfig { recipient, bps }) -> {
+      expect bps >= 0 && bps <= 10_000
+      let vault_lovelace = assets.lovelace_of(vault)
+      let fee_lovelace = vault_lovelace * bps / 10_000
+      if fee_lovelace == 0 {
+        expect
+          list.any(
+            outputs,
+            fn(output) {
+              output.address.payment_credential == beneficiary
+                && covers(output.value, vault)
+            },
+          )
+      } else if recipient == beneficiary {
+        // Same credential gets the whole vault in one output — splitting
+        // net + fee into separate outputs to the same credential would
+        // let the settle underpay the beneficiary.
+        expect
+          list.any(
+            outputs,
+            fn(output) {
+              output.address.payment_credential == beneficiary
+                && covers(output.value, vault)
+            },
+          )
+      } else {
+        expect
+          list.any(
+            outputs,
+            fn(output) {
+              output.address.payment_credential == beneficiary
+                && covers_minus_lovelace(output.value, vault, fee_lovelace)
+            },
+          )
+        expect
+          list.any(
+            outputs,
+            fn(output) {
+              output.address.payment_credential == recipient
+                && assets.lovelace_of(output.value) >= fee_lovelace
+            },
+          )
+      }
+    }
+  }
 
   True
 }
@@ -206,6 +265,19 @@ fn covers(payout: Assets, vault: Assets) -> Bool {
       assets.quantity_of(payout, policy, name) >= qty
     },
   )
+}
+
+/// Like `covers`, but the lovelace leg may be short by up to `fee` — every
+/// non-ADA asset must still be fully covered.
+fn covers_minus_lovelace(payout: Assets, vault: Assets, fee: Int) -> Bool {
+  assets.lovelace_of(payout) >= assets.lovelace_of(vault) - fee
+    && list.all(
+      assets.flatten(vault),
+      fn((policy, name, qty)) {
+        policy == assets.ada_policy_id
+          || assets.quantity_of(payout, policy, name) >= qty
+      },
+    )
 }
 
 // --------------------------------- TESTS --------------------------------------
@@ -298,6 +370,7 @@ fn test_datum() -> EscrowDatum {
       },
     ],
     deadline: 1_000,
+    fee: None,
   }
 }
 
@@ -475,6 +548,205 @@ test refund_after_deadline_succeeds() {
       validity_range: interval.entirely_after(2_000),
     }
   escrow.spend(Some(test_datum()), Refund, escrow_oref, tx)
+}
+
+// --- v2 settlement fee --------------------------------------------------------
+
+const fee_hash =
+  #"66666666666666666666666666666666666666666666666666666666"
+
+fn fee_datum(bps: Int) -> EscrowDatum {
+  EscrowDatum {
+    ..test_datum(),
+    fee: Some(FeeConfig { recipient: VerificationKey(fee_hash), bps }),
+  }
+}
+
+fn fee_escrow_input(d: EscrowDatum, value: Assets) -> Input {
+  Input {
+    output_reference: escrow_oref,
+    output: Output {
+      ..escrow_script,
+      value,
+      datum: {
+        let data: Data = d
+        InlineDatum(data)
+      },
+    },
+  }
+}
+
+fn fee_settle_tx(d: EscrowDatum, outputs: List<Output>) -> Transaction {
+  Transaction {
+    ..placeholder,
+    inputs: [
+      fee_escrow_input(d, vault_value()),
+      attestation_input(
+        mock_oref(1),
+        attestor_hash,
+        "bounty-1",
+        "approved",
+      ),
+    ],
+    outputs,
+    validity_range: interval.entirely_before(500),
+    extra_signatories: [attestor_hash],
+  }
+}
+
+// 100 bps on a 5_000_000-lovelace vault (+ a native token): the beneficiary
+// must receive ≥ 4_950_000 lovelace *and* the token; the fee recipient
+// must receive ≥ 50_000 lovelace.
+test settle_with_fee_succeeds() {
+  let d = fee_datum(100)
+  let fee_lovelace = 50_000
+  let tx =
+    fee_settle_tx(
+      d,
+      [
+        pay_output(
+          VerificationKey(beneficiary_hash),
+          assets.from_lovelace(5_000_000 - fee_lovelace)
+            |> assets.add(
+              #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "points",
+              42,
+            ),
+        ),
+        pay_output(
+          VerificationKey(fee_hash),
+          assets.from_lovelace(fee_lovelace),
+        ),
+      ],
+    )
+  escrow.spend(Some(d), Settle, escrow_oref, tx)
+}
+
+test settle_with_fee_missing_fee_output_fails() fail {
+  let d = fee_datum(100)
+  let tx =
+    fee_settle_tx(
+      d,
+      [
+        pay_output(
+          VerificationKey(beneficiary_hash),
+          assets.from_lovelace(4_950_000)
+            |> assets.add(
+              #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "points",
+              42,
+            ),
+        ),
+      ],
+    )
+  escrow.spend(Some(d), Settle, escrow_oref, tx)
+}
+
+test settle_with_fee_underpaying_fee_fails() fail {
+  let d = fee_datum(100)
+  let tx =
+    fee_settle_tx(
+      d,
+      [
+        pay_output(
+          VerificationKey(beneficiary_hash),
+          assets.from_lovelace(4_950_000)
+            |> assets.add(
+              #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "points",
+              42,
+            ),
+        ),
+        pay_output(
+          VerificationKey(fee_hash),
+          assets.from_lovelace(49_999),
+        ),
+      ],
+    )
+  escrow.spend(Some(d), Settle, escrow_oref, tx)
+}
+
+test settle_with_fee_underpaying_beneficiary_fails() fail {
+  let d = fee_datum(100)
+  let tx =
+    fee_settle_tx(
+      d,
+      [
+        // beneficiary short-changed by 1 lovelace below the net
+        pay_output(
+          VerificationKey(beneficiary_hash),
+          assets.from_lovelace(4_949_999)
+            |> assets.add(
+              #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "points",
+              42,
+            ),
+        ),
+        pay_output(
+          VerificationKey(fee_hash),
+          assets.from_lovelace(50_000),
+        ),
+      ],
+    )
+  escrow.spend(Some(d), Settle, escrow_oref, tx)
+}
+
+test settle_with_fee_same_recipient_underpaying_full_vault_fails() fail {
+  // fee recipient == beneficiary: the whole vault must land in one output —
+  // a split net+fee pair to the same credential cannot cover the vault.
+  let d =
+    EscrowDatum {
+      ..test_datum(),
+      fee: Some(
+        FeeConfig { recipient: VerificationKey(beneficiary_hash), bps: 100 },
+      ),
+    }
+  let tx =
+    fee_settle_tx(
+      d,
+      [
+        pay_output(
+          VerificationKey(beneficiary_hash),
+          assets.from_lovelace(4_950_000)
+            |> assets.add(
+              #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "points",
+              42,
+            ),
+        ),
+        pay_output(
+          VerificationKey(beneficiary_hash),
+          assets.from_lovelace(50_000),
+        ),
+      ],
+    )
+  escrow.spend(Some(d), Settle, escrow_oref, tx)
+}
+
+test settle_with_fee_invalid_bps_fails() fail {
+  let d = fee_datum(10_001)
+  let tx =
+    fee_settle_tx(
+      d,
+      [pay_output(VerificationKey(beneficiary_hash), vault_value())],
+    )
+  escrow.spend(Some(d), Settle, escrow_oref, tx)
+}
+
+test refund_ignores_fee_succeeds() {
+  // fee configured, but Refund always returns the full vault to the sponsor
+  // with zero fee output — a silent attestor never earns.
+  let d = fee_datum(100)
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [fee_escrow_input(d, vault_value())],
+      outputs: [
+        pay_output(VerificationKey(sponsor_hash), vault_value()),
+      ],
+      validity_range: interval.entirely_after(2_000),
+    }
+  escrow.spend(Some(d), Refund, escrow_oref, tx)
 }
 
 test refund_pays_non_sponsor_fails() fail {

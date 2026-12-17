@@ -78,12 +78,31 @@ async function findEscrowUtxo(
   return utxos.find((u) => u.output.plutusData !== undefined);
 }
 
+/** Pull `--name=value` flags out of argv, returning { flags, rest }. */
+function parseFlags(args: string[]): {
+  flags: Map<string, string>;
+  rest: string[];
+} {
+  const flags = new Map<string, string>();
+  const rest: string[] = [];
+  for (const arg of args) {
+    const m = /^--([a-z-]+)=(.*)$/.exec(arg);
+    if (m) {
+      flags.set(m[1]!, m[2]!);
+    } else {
+      rest.push(arg);
+    }
+  }
+  return { flags, rest };
+}
+
 async function create(
   subjectId: string,
   deadlineMs: string,
   lovelace: string,
   attestorVkh: string,
   payoutSpecs: string[],
+  flags: Map<string, string>,
 ): Promise<void> {
   const env = requireEnv();
   const { contract, wallet, provider } = await createEscrowContractFromEnv({ env });
@@ -112,6 +131,26 @@ async function create(
   const deadline = Number(deadlineMs);
   if (!Number.isFinite(deadline)) throw new Error("deadlineMs must be a number");
 
+  // Optional on-chain settlement fee (v2): --fee-recipient=vkhHex --fee-bps=100
+  const feeRecipient = flags.get("fee-recipient");
+  const feeBps = flags.get("fee-bps");
+  let fee;
+  if (feeRecipient !== undefined || feeBps !== undefined) {
+    if (
+      feeRecipient === undefined ||
+      !/^[0-9a-fA-F]{56}$/.test(feeRecipient)
+    ) {
+      throw new Error(
+        "--fee-recipient must be a 28-byte key hash (56 hex chars)",
+      );
+    }
+    const bps = Number(feeBps ?? "0");
+    if (!Number.isInteger(bps) || bps < 0 || bps > 10_000) {
+      throw new Error("--fee-bps must be an integer in 0..10000");
+    }
+    fee = { recipient: { type: "key" as const, hash: feeRecipient }, bps };
+  }
+
   // The sponsor is this wallet: refunds pay its payment credential.
   const sponsorHash = resolvePaymentKeyHash(address);
   const built = await contract.createEscrow(
@@ -121,6 +160,7 @@ async function create(
       subjectId,
       payouts,
       deadline,
+      fee,
     },
     { lovelace: BigInt(lovelace) },
   );
@@ -161,6 +201,7 @@ async function settle(
   attestationTxHash: string,
   outcome: string,
   payoutAddress: string,
+  feeAddress?: string,
 ): Promise<void> {
   const env = requireEnv();
   const { contract, wallet, provider } = await createEscrowContractFromEnv({ env });
@@ -177,6 +218,7 @@ async function settle(
     attestationUtxo,
     outcome,
     payoutAddress,
+    feeAddress,
   });
   // The payer signs by default; the attestor's key must co-sign for the
   // attestation input and the validator's is_authorized check.
@@ -210,28 +252,32 @@ async function main(): Promise<void> {
     case "status":
       printStatus();
       break;
-    case "create":
-      if (args.length < 4) {
+    case "create": {
+      const { flags, rest } = parseFlags(args);
+      if (rest.length < 4) {
         throw new Error(
-          "usage: create <subjectId> <deadlineMs> <lovelace> <attestorVkh> [outcome:vkhHex]...",
+          "usage: create <subjectId> <deadlineMs> <lovelace> <attestorVkh> [outcome:vkhHex]... [--fee-recipient=vkhHex --fee-bps=100]",
         );
       }
-      await create(args[0]!, args[1]!, args[2]!, args[3]!, args.slice(4));
+      await create(rest[0]!, rest[1]!, rest[2]!, rest[3]!, rest.slice(4), flags);
       break;
+    }
     case "attest":
       if (args.length < 3) {
         throw new Error("usage: attest <attestorAddress> <subjectId> <outcome>");
       }
       await attest(args[0]!, args[1]!, args[2]!);
       break;
-    case "settle":
-      if (args.length < 4) {
+    case "settle": {
+      const { flags, rest } = parseFlags(args);
+      if (rest.length < 4) {
         throw new Error(
-          "usage: settle <escrowTxHash> <attestationTxHash> <outcome> <payoutAddress>",
+          "usage: settle <escrowTxHash> <attestationTxHash> <outcome> <payoutAddress> [--fee-address=addr...]",
         );
       }
-      await settle(args[0]!, args[1]!, args[2]!, args[3]!);
+      await settle(rest[0]!, rest[1]!, rest[2]!, rest[3]!, flags.get("fee-address"));
       break;
+    }
     case "refund":
       if (args.length < 2) {
         throw new Error("usage: refund <escrowTxHash> <refundAddress>");

@@ -48,11 +48,12 @@ it's a primitive, the same vault/attestation machinery extends to
 milestone tranches, prediction-market resolution and agent escrow
 networks without redesign.
 
-**The business:** programs pay a settlement fee on released value
-(convention in v1 — the validator deliberately doesn't constrain extra
-outputs; on-chain enforcement is a one-line roadmap item), attestors can
-be offered as a service for programs without their own reviewers, and
-ecosystems can white-label the rail for their own grant/bounty programs.
+**The business:** programs pay a settlement fee on released value —
+enforced on-chain in v2 (`EscrowDatum.fee`, basis points of the vault's
+lovelace, charged on `Settle` only; `Refund` is always fee-free),
+attestors can be offered as a service for programs without their own
+reviewers, and ecosystems can white-label the rail for their own
+grant/bounty programs.
 
 ## Protocol in one paragraph
 
@@ -197,12 +198,21 @@ so the "policy ID" surface is just the validator's script identity:
 
 | Item | Value |
 |---|---|
-| Script address | `addr_test1wr4fxdnghvnn6eekrnc6w2gn5v46uqw3h5str4tt4jt75ksgmwjxr` |
-| Script hash | `ea933668bb273d67361cf1a72913a32bae01d1bd20b1d56bac97ea5a` |
-| Reference-script UTxO | `55b78b9cd90bfc68595af9231a527713135f1ddccd0a835c1cf4bb72ab94c5d7#0` |
-| Deployment tx | https://preprod.cardanoscan.io/transaction/55b78b9cd90bfc68595af9231a527713135f1ddccd0a835c1cf4bb72ab94c5d7 |
+| Script address (v2) | `addr_test1wryxpyy339aar3mkackl0klhva72j2tln4e85vqqeavk4agd2cc45` |
+| Script hash (v2) | `c8609091897bd1c776ee2df7dbf7677ca9297f9d727a3000cf596af5` |
+| Deployment tx (v2) | https://preprod.cardanoscan.io/transaction/51b1931e9b018d2797c2af70be24c761c845b80a7be6c29aefeecd8c8437a1ea |
+| Script address (v1) | `addr_test1wr4fxdnghvnn6eekrnc6w2gn5v46uqw3h5str4tt4jt75ksgmwjxr` |
+| Script hash (v1) | `ea933668bb273d67361cf1a72913a32bae01d1bd20b1d56bac97ea5a` |
+| Deployment tx (v1) | https://preprod.cardanoscan.io/transaction/55b78b9cd90bfc68595af9231a527713135f1ddccd0a835c1cf4bb72ab94c5d7 |
 | Plutus version | V3 |
 | Blueprint | `blueprint/plutus.json` (CIP-57) |
+
+v2 adds `EscrowDatum.fee: Option<FeeConfig>` — an on-chain settlement fee
+in basis points of the vault's lovelace, enforced by the validator on
+`Settle` (beneficiary net + fee output to `fee.recipient`) and never
+charged on `Refund`. The live rail carries a settled `grant-m1-settled`
+consist whose settlement paid a real 1% fee to the fee-recipient account
+(tx `22b62839f00e977db81d21c88e681d42fec83920592ee7b62ad9435a6f5bc5f3`).
 
 _Republish with `cd off-chain && MNEMONIC="…" npx tsx scripts/deploy-preprod.ts`._
 

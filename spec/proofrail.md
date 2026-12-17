@@ -77,6 +77,7 @@ Datum (inline, immutable once created):
 | `subject_id` | `ByteArray` | Identifier the attestation datum must name (e.g. market id, bounty id, milestone id). |
 | `payouts` | `List<Payout>` | Outcome-indexed payout table: `Payout { outcome: ByteArray, beneficiary: Credential }`. Winner-take-all — the whole vault pays the single matched beneficiary. |
 | `deadline` | `Int` (POSIX ms) | Settlement must be valid entirely before this; refund entirely after. |
+| `fee` | `Option<FeeConfig>` | Optional on-chain settlement fee, `FeeConfig { recipient: Credential, bps: Int }` — `bps` basis points of the vault's lovelace (100 = 1%, 0–10_000). Enforced on `Settle` only; `Refund` never charges. Applies to lovelace only — native tokens always reach the beneficiary intact. |
 
 Redeemer:
 
@@ -100,8 +101,19 @@ Rules for `Settle` — all must hold in the same transaction:
    `subject_id` equal to the escrow's. Zero or two-or-more matches fail —
    ambiguity cannot settle.
 4. `outcome` matches exactly one `payouts` entry.
-5. Some output pays **at least the full vault value** to an address whose
-   payment credential equals the matched `beneficiary`.
+5. Settlement payment, shaped by `fee`:
+   - `fee = None`, or `fee_lovelace = vault_lovelace * bps / 10_000` rounds to
+     zero: some output pays **at least the full vault value** to the matched
+     `beneficiary`'s payment credential (exact v1 behavior).
+   - `fee = Some { recipient, bps }` with `fee_lovelace > 0` and
+     `recipient == beneficiary`: some output pays the **full** vault to that
+     credential — net and fee cannot be split into two outputs to the same
+     credential (that would let a settle underpay the beneficiary).
+   - `fee_lovelace > 0` and `recipient != beneficiary`: some output pays the
+     `beneficiary` at least `vault` minus `fee_lovelace` in lovelace **and**
+     every non-ADA asset in full, AND some output pays `recipient` at least
+     `fee_lovelace` in lovelace.
+   - `bps` must lie in `0..10_000`; anything else fails.
 6. The escrow UTxO itself is consumed (its full value must be covered by
    outputs, so no continuation can retain it).
 
@@ -111,6 +123,8 @@ Rules for `Refund`:
    (`interval.is_entirely_after`).
 2. Some output pays at least the full vault value to an address whose
    payment credential equals `sponsor`.
+3. `fee` is ignored entirely — the sponsor always receives 100% of the
+   vault. A dead or silent attestor can never earn a fee.
 
 ## Transactions
 
@@ -134,7 +148,7 @@ Rules for `Refund`:
 |---|---|
 | Inputs | The escrow UTxO; the attestation UTxO; fee inputs. |
 | Signers | Attestor (spends their attestation UTxO) + the fee payer. |
-| Outputs | The full vault value to the matched beneficiary's payment credential; change to payer. The attestation UTxO is consumed — one attestation, one settlement. |
+| Outputs | The vault value to the matched beneficiary's payment credential — minus `fee_lovelace` in lovelace when the datum carries a settlement fee, plus a `fee_lovelace` output to `fee.recipient`; change to payer. The attestation UTxO is consumed — one attestation, one settlement. |
 
 ### Refund
 
@@ -158,6 +172,10 @@ Rules for `Refund`:
    permissionless exit to the sponsor.
 4. **Outcome integrity.** Payouts are a pure function of `(datum,
    attestation.outcome)`; the validator never reads off-chain state.
+5. **Fee honesty.** When `fee` is set, a settle transaction cannot be
+   built that underpays either the beneficiary's net or the fee
+   recipient's cut — the validator checks both legs. Refunds are always
+   fee-free.
 
 ## Trust model (stated plainly)
 

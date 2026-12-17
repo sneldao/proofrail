@@ -18,7 +18,7 @@ const hex = (s: string) =>
 const keyCred = (hash: string) => ({ constructor: 0, fields: [{ bytes: hash }] });
 const scriptCred = (hash: string) => ({ constructor: 1, fields: [{ bytes: hash }] });
 
-const escrowDatum = (subject: string, deadline: number) => ({
+const escrowDatum = (subject: string, deadline: number, fee?: { hash: string; bps: number }) => ({
   constructor: 0,
   fields: [
     keyCred("aaaa1111"),
@@ -31,6 +31,17 @@ const escrowDatum = (subject: string, deadline: number) => ({
       ],
     },
     { int: deadline },
+    // v2 sixth field — Option<FeeConfig>; omitted entirely for legacy v1 datums
+    ...(fee === undefined
+      ? []
+      : [
+          {
+            constructor: 0,
+            fields: [
+              { constructor: 0, fields: [keyCred(fee.hash), { int: fee.bps }] },
+            ],
+          },
+        ]),
   ],
 });
 
@@ -39,15 +50,15 @@ const attestationDatum = (subject: string, outcome: string) => ({
   fields: [{ bytes: hex(subject) }, { bytes: hex(outcome) }, { int: 1 }],
 });
 
-const lockInput = (subject: string, value: string, deadline: number) => ({
+const lockInput = (subject: string, value: string, deadline: number, fee?: { hash: string; bps: number }) => ({
   payment_addr: { bech32: SCRIPT },
   tx_hash: "lockhash" + subject,
   tx_index: 0,
   value,
-  inline_datum: { value: escrowDatum(subject, deadline) },
+  inline_datum: { value: escrowDatum(subject, deadline, fee) },
 });
 
-const settledTx = (subject: string, outcome: string, ts: number, value = "5000000") => ({
+const settledTx = (subject: string, outcome: string, ts: number, value = "5000000", fee?: { hash: string; bps: number }) => ({
   tx_hash: "settle-" + subject,
   tx_timestamp: ts,
   inputs: [
@@ -59,7 +70,7 @@ const settledTx = (subject: string, outcome: string, ts: number, value = "500000
       value: "1500000",
       inline_datum: { value: attestationDatum(subject, outcome) },
     },
-    lockInput(subject, value, ts - 3600),
+    lockInput(subject, value, ts - 3600, fee),
   ],
   plutus_contracts: [
     { input: { redeemer: { datum: { value: { constructor: 0, fields: [{ bytes: hex(outcome) }] } } } } },
@@ -157,6 +168,49 @@ const closed = (subject: string, status: "settled" | "refunded", lovelace: bigin
 });
 
 const NOW = 1_700_000_000_000;
+
+test("parseKoiosHistoryTxs: v2 6-field datum decodes the settlement fee", () => {
+  const rows = parseKoiosHistoryTxs(
+    [settledTx("grant-m1", "approved", 1_700_000_000, "100000000", { hash: "fee99999", bps: 100 })],
+    SCRIPT,
+  );
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0]!.datum.fee, {
+    recipient: { type: "key", hash: "fee99999" },
+    bps: 100,
+  });
+});
+
+test("buildProgramSummary: enforced + potential on-chain fees", () => {
+  const fee = { recipient: { type: "key" as const, hash: "fee99999" }, bps: 100 };
+  const settledWithFee = {
+    ...closed("s", "settled", 100_000_000n, "approved"),
+    datum: { ...closed("s", "settled", 100_000_000n, "approved").datum, fee },
+  };
+  const liveWithFee = {
+    ...liveRow("p", "50000000", NOW + 100_000, ["approved"]),
+    datum: { ...liveRow("p", "50000000", NOW + 100_000, ["approved"]).datum, fee },
+  };
+  const ms = buildLedgerMilestones(
+    [liveWithFee, liveRow("x", "30000000", NOW - 1000)],
+    [settledWithFee],
+    NOW,
+  );
+  const s = buildProgramSummary(ms);
+  // 1% of 100 ADA settled, enforced on-chain
+  assert.equal(s.enforcedFeesLovelace, 1_000_000n);
+  // 1% of 50 ADA still locked (expired vault never earns a fee)
+  assert.equal(s.lockedFeePotentialLovelace, 500_000n);
+});
+
+test("computeFeeLovelace: bps of lovelace, zero-safe", async () => {
+  const { computeFeeLovelace } = await import("./program-data.ts");
+  assert.equal(computeFeeLovelace(100_000_000n, { bps: 100 }), 1_000_000n);
+  assert.equal(computeFeeLovelace(100_000_000n, { bps: 10_000 }), 100_000_000n);
+  assert.equal(computeFeeLovelace(100_000_000n, { bps: 0 }), 0n);
+  assert.equal(computeFeeLovelace(100_000_000n, undefined), 0n);
+  assert.equal(computeFeeLovelace(999_999n, { bps: 100 }), 9_999n);
+});
 
 test("buildLedgerMilestones: unifies live + closed, correct statuses & labels", () => {
   const ms = buildLedgerMilestones(

@@ -13,6 +13,8 @@ export type EscrowDatumShape = {
   subjectId: string;
   payouts: { outcome: string; beneficiary: Credential }[];
   deadline: number;
+  /** v2 on-chain settlement fee (`Option<FeeConfig>`); absent on v1 datums. */
+  fee?: { recipient: Credential; bps: number };
 };
 
 export type EscrowHistoryStatus = "settled" | "refunded";
@@ -60,6 +62,7 @@ export type LedgerMilestone = {
   timestamp: number;
   outcome?: string;
   liveIndex?: number;
+  fee?: { recipient: Credential; bps: number };
 };
 
 export type ProgramSummary = {
@@ -69,6 +72,10 @@ export type ProgramSummary = {
   refundDueLovelace: bigint;
   refundedLovelace: bigint;
   conventionFeeLovelace: bigint;
+  /** Fees actually enforced on-chain by settled fee-bearing vaults. */
+  enforcedFeesLovelace: bigint;
+  /** Expected on-chain fees on active/proof-aboard fee-bearing vaults. */
+  lockedFeePotentialLovelace: bigint;
   totalCount: number;
   liveCount: number;
   proofAboardCount: number;
@@ -138,7 +145,7 @@ const credential = (v: unknown): Credential | undefined => {
 const escrowDatum = (v: unknown): EscrowDatumShape | undefined => {
   if (!isRec(v) || v["constructor"] !== 0) return undefined;
   const f = Array.isArray(v.fields) ? v.fields : [];
-  if (f.length !== 5) return undefined;
+  if (f.length !== 5 && f.length !== 6) return undefined;
   const sponsor = credential(f[0]);
   if (!sponsor || !isRec(f[1]) || typeof f[1].bytes !== "string") return undefined;
   if (!isRec(f[2]) || typeof f[2].bytes !== "string") return undefined;
@@ -155,14 +162,44 @@ const escrowDatum = (v: unknown): EscrowDatumShape | undefined => {
     payouts.push({ outcome: utf8(pf[0].bytes), beneficiary });
   }
 
+  // v2 field 6: Option<FeeConfig> — Constr(0, [Constr(0, [cred, bps])])
+  // for Some, Constr(1, []) for None; absent entirely on v1 datums.
+  let fee: EscrowDatumShape["fee"];
+  if (f.length === 6) {
+    const opt = f[5];
+    if (!isRec(opt)) return undefined;
+    if (opt["constructor"] === 0) {
+      const inner = Array.isArray(opt.fields) ? opt.fields[0] : undefined;
+      if (!isRec(inner) || !Array.isArray(inner.fields) || inner.fields.length !== 2) {
+        return undefined;
+      }
+      const recipient = credential(inner.fields[0]);
+      const bps = inner.fields[1];
+      if (!recipient || !isRec(bps) || typeof bps.int !== "number") return undefined;
+      fee = { recipient, bps: bps.int };
+    } else if (opt["constructor"] !== 1) {
+      return undefined;
+    }
+  }
+
   return {
     sponsor,
     attestor: f[1].bytes,
     subjectId: utf8(f[2].bytes),
     payouts,
     deadline: f[4].int,
+    fee,
   };
 };
+
+/** The on-chain settlement fee a vault charges: lovelace * bps / 10_000. */
+export function computeFeeLovelace(
+  lovelace: bigint,
+  fee?: { bps: number },
+): bigint {
+  if (!fee || fee.bps <= 0) return 0n;
+  return (lovelace * BigInt(fee.bps)) / 10_000n;
+}
 
 // AttestationDatum: constructor 0, [bytes(subject), bytes(outcome), int nonce]
 const attestationDatum = (v: unknown): { subjectId: string; outcome: string } | undefined => {
@@ -287,6 +324,7 @@ export function buildLedgerMilestones(
       timestamp: row.lockedAt,
       outcome: proven,
       liveIndex: i,
+      fee: row.datum.fee,
     });
   });
 
@@ -306,6 +344,7 @@ export function buildLedgerMilestones(
       deadline: c.datum.deadline,
       timestamp: c.settledAt,
       outcome: c.outcome,
+      fee: c.datum.fee,
     });
   }
 
@@ -320,6 +359,8 @@ export function buildProgramSummary(milestones: LedgerMilestone[]): ProgramSumma
     refundDueLovelace: 0n,
     refundedLovelace: 0n,
     conventionFeeLovelace: 0n,
+    enforcedFeesLovelace: 0n,
+    lockedFeePotentialLovelace: 0n,
     totalCount: milestones.length,
     liveCount: 0,
     proofAboardCount: 0,
@@ -334,6 +375,7 @@ export function buildProgramSummary(milestones: LedgerMilestone[]): ProgramSumma
       case "settled":
         s.releasedLovelace += m.lovelace;
         s.settledCount += 1;
+        s.enforcedFeesLovelace += computeFeeLovelace(m.lovelace, m.fee);
         break;
       case "refunded":
         s.refundedLovelace += m.lovelace;
@@ -348,11 +390,13 @@ export function buildProgramSummary(milestones: LedgerMilestone[]): ProgramSumma
         s.lockedLovelace += m.lovelace;
         s.proofAboardCount += 1;
         s.liveCount += 1;
+        s.lockedFeePotentialLovelace += computeFeeLovelace(m.lovelace, m.fee);
         break;
       case "open":
         s.lockedLovelace += m.lovelace;
         s.awaitingCount += 1;
         s.liveCount += 1;
+        s.lockedFeePotentialLovelace += computeFeeLovelace(m.lovelace, m.fee);
         break;
     }
   }

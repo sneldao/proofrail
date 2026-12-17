@@ -80,6 +80,8 @@ export default function App() {
   const [amountAda, setAmountAda] = useState("10");
   const [deadlineHours, setDeadlineHours] = useState("24");
   const [beneficiary, setBeneficiary] = useState("");
+  const [feeRecipient, setFeeRecipient] = useState("");
+  const [feeBps, setFeeBps] = useState("100");
 
   // Attestation form
   const [attestSubject, setAttestSubject] = useState("");
@@ -154,6 +156,7 @@ export default function App() {
       setWallet(w);
       setContract(c);
       setBeneficiary(w.address);
+      setFeeRecipient(w.address);
       setAttestFor(w.address);
       say(`connected ${w.name} — ${w.address}`);
       await refresh();
@@ -193,6 +196,18 @@ export default function App() {
       const ben = cred(beneficiary || wallet.address);
       const self = cred(wallet.address);
       if (!ben || !self) throw new Error("could not read payment credentials");
+      // On-chain settlement fee (v2): enforced at settle, never on refund.
+      // 0 bps or an empty recipient = fee-free vault.
+      const bps = Number(feeBps.trim() || "0");
+      if (!Number.isInteger(bps) || bps < 0 || bps > 10_000) {
+        throw new Error("fee bps must be an integer in 0..10000");
+      }
+      let fee;
+      if (bps > 0) {
+        const rec = cred(feeRecipient.trim() || wallet.address);
+        if (!rec) throw new Error("could not read the fee recipient address");
+        fee = { recipient: rec, bps };
+      }
       const built = await contract.createEscrow(
         {
           sponsor: self,
@@ -203,6 +218,7 @@ export default function App() {
             { outcome: "rejected", beneficiary: self },
           ],
           deadline: Date.now() + Number(deadlineHours) * 3_600_000,
+          fee,
         },
         { lovelace: BigInt(Math.round(Number(amountAda) * 1_000_000)) },
       );
@@ -241,6 +257,12 @@ export default function App() {
         attestationUtxo,
         outcome,
         payoutAddress: credentialAddress(payout.beneficiary),
+        // v2: when the datum charges a fee, pay the fee leg to an enterprise
+        // address carrying the fee recipient's payment credential.
+        feeAddress:
+          row.datum.fee && row.datum.fee.bps > 0
+            ? credentialAddress(row.datum.fee.recipient)
+            : undefined,
       });
       await built.sign();
       await built.submit();
@@ -507,6 +529,8 @@ export default function App() {
           amountAda={amountAda}
           deadlineHours={deadlineHours}
           beneficiary={beneficiary}
+          feeRecipient={feeRecipient}
+          feeBps={feeBps}
           attestSubject={attestSubject}
           attestOutcome={attestOutcome}
           attestFor={attestFor}
@@ -515,6 +539,8 @@ export default function App() {
           setAmountAda={setAmountAda}
           setDeadlineHours={setDeadlineHours}
           setBeneficiary={setBeneficiary}
+          setFeeRecipient={setFeeRecipient}
+          setFeeBps={setFeeBps}
           setAttestSubject={setAttestSubject}
           setAttestOutcome={setAttestOutcome}
           setAttestFor={setAttestFor}
@@ -644,6 +670,14 @@ function EscrowCard(props: {
           <div><span>attestor vkh</span><code>{datum.attestor.slice(0, 20)}…</code></div>
           <div><span>deadline</span><code>{new Date(datum.deadline).toISOString()}</code></div>
           <div><span>outpoint</span><code>{utxo.input.txHash}#{utxo.input.outputIndex}</code></div>
+          <div className="wide">
+            <span>settlement fee</span>
+            <code>
+              {datum.fee
+                ? `${(datum.fee.bps / 100).toFixed(2)}% (${datum.fee.bps} bps) → ${datum.fee.recipient.hash.slice(0, 20)}…`
+                : "0% (fee-free)"}
+            </code>
+          </div>
           <div className="wide"><span>tx</span><a href={scanTx(utxo.input.txHash)} target="_blank" rel="noreferrer">{utxo.input.txHash}</a></div>
         </div>
       </details>

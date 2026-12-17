@@ -453,6 +453,8 @@ export function ProgramOps(props: {
   amountAda: string;
   deadlineHours: string;
   beneficiary: string;
+  feeRecipient: string;
+  feeBps: string;
   attestSubject: string;
   attestOutcome: string;
   attestFor: string;
@@ -461,6 +463,8 @@ export function ProgramOps(props: {
   setAmountAda: (v: string) => void;
   setDeadlineHours: (v: string) => void;
   setBeneficiary: (v: string) => void;
+  setFeeRecipient: (v: string) => void;
+  setFeeBps: (v: string) => void;
   setAttestSubject: (v: string) => void;
   setAttestOutcome: (v: string) => void;
   setAttestFor: (v: string) => void;
@@ -495,9 +499,11 @@ export function ProgramOps(props: {
           <span className="meta-v mono">{ada(s.releasedLovelace)} ADA · {s.settledCount}</span>
         </div>
         <div className="meta-cell">
-          <span className="meta-k">1% settlement fee convention</span>
-          <span className="meta-v mono">{ada(s.conventionFeeLovelace, 2)} ADA</span>
-          <span className="meta-k ops-fee-note">v1 convention · on-chain enforcement on roadmap</span>
+          <span className="meta-k">on-chain settlement fee</span>
+          <span className="meta-v mono">{ada(s.enforcedFeesLovelace, 2)} ADA collected</span>
+          <span className="meta-k ops-fee-note">
+            enforced in validator · 0% on refund · {ada(s.lockedFeePotentialLovelace, 2)} ADA on active fee-bearing vaults
+          </span>
         </div>
         <div className="meta-cell">
           <span className="meta-k">escrows</span>
@@ -529,8 +535,10 @@ export function ProgramOps(props: {
           <label>Amount (ADA) <input value={props.amountAda} onChange={(e) => props.setAmountAda(e.target.value)} /></label>
           <label>Deadline (hours) <input value={props.deadlineHours} onChange={(e) => props.setDeadlineHours(e.target.value)} /></label>
           <label>Beneficiary address <input value={props.beneficiary} onChange={(e) => props.setBeneficiary(e.target.value)} /></label>
+          <label>Fee bps (0 = fee-free) <input value={props.feeBps} onChange={(e) => props.setFeeBps(e.target.value)} placeholder="100" /></label>
+          <label>Fee recipient address <input value={props.feeRecipient} onChange={(e) => props.setFeeRecipient(e.target.value)} placeholder="defaults to your wallet" /></label>
         </div>
-        <p className="dim">Subjects name the work — <code>grant-m2</code>, <code>bounty-42</code>, <code>agent-task-7</code>. Payouts: <code>approved</code> → beneficiary, <code>rejected</code> → sponsor. You are sponsor and attestor.</p>
+        <p className="dim">Subjects name the work — <code>grant-m2</code>, <code>bounty-42</code>, <code>agent-task-7</code>. Payouts: <code>approved</code> → beneficiary, <code>rejected</code> → sponsor. You are sponsor and attestor. Fee bps is enforced on-chain at settle — never on refund.</p>
         {wallet ? (
           <button onClick={props.onCreate} disabled={busy || !props.subjectId.trim()}>Lock vault</button>
         ) : (

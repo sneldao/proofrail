@@ -135,6 +135,19 @@ export type EscrowParams = {
   payouts: PayoutInput[];
   /** POSIX milliseconds; settle needs validity entirely before, refund after. */
   deadline: number;
+  /**
+   * Optional settlement fee enforced by the validator on `Settle` only.
+   * `bps` is basis points of the vault's lovelace (100 = 1%, max 10_000).
+   */
+  fee?: FeeInput;
+};
+
+/** An on-chain settlement fee, as it appears in `EscrowDatum.fee`. */
+export type FeeInput = {
+  /** Credential the fee output must pay. */
+  recipient: CredentialInput;
+  /** Basis points of the vault's lovelace (0–10_000). */
+  bps: number;
 };
 
 /**
@@ -213,6 +226,22 @@ export function escrowDatumToData(params: EscrowParams): Data {
         fields: [text(p.outcome), credentialToData(p.beneficiary)],
       })),
       params.deadline,
+      // Option<FeeConfig>: Some → Constr(0, [Constr(0, [cred, bps])]),
+      // None → Constr(1, []), matching the Aiken `Option` encoding.
+      params.fee === undefined
+        ? { alternative: 1, fields: [] }
+        : {
+            alternative: 0,
+            fields: [
+              {
+                alternative: 0,
+                fields: [
+                  credentialToData(params.fee.recipient),
+                  params.fee.bps,
+                ],
+              },
+            ],
+          },
     ],
   };
 }
@@ -257,6 +286,8 @@ export type DecodedCredential =
 
 export type DecodedPayout = { outcome: string; beneficiary: DecodedCredential };
 
+export type DecodedFee = { recipient: DecodedCredential; bps: number };
+
 export type DecodedEscrowDatum = {
   sponsor: DecodedCredential;
   attestor: string;
@@ -264,6 +295,8 @@ export type DecodedEscrowDatum = {
   payouts: DecodedPayout[];
   /** POSIX milliseconds. */
   deadline: number;
+  /** v2 settlement fee; absent on v1 (5-field) datums and fee-free escrows. */
+  fee?: DecodedFee;
 };
 
 function decodeCredential(v: unknown): DecodedCredential | undefined {
@@ -285,10 +318,14 @@ const utf8 = (hex: string) => Buffer.from(hex, "hex").toString("utf8");
 export function decodeEscrowDatum(utxo: UTxO): DecodedEscrowDatum | undefined {
   if (utxo.output.plutusData === undefined) return undefined;
   const d = deserializeDatum<unknown>(utxo.output.plutusData);
-  if (!isConstr(d) || d.constructor !== 0n || d.fields.length !== 5) {
+  if (
+    !isConstr(d) ||
+    d.constructor !== 0n ||
+    (d.fields.length !== 5 && d.fields.length !== 6)
+  ) {
     return undefined;
   }
-  const [sponsorD, attestorD, subjectD, payoutsD, deadlineD] = d.fields;
+  const [sponsorD, attestorD, subjectD, payoutsD, deadlineD, feeD] = d.fields;
   const sponsor = decodeCredential(sponsorD);
   const attestor = isBytes(attestorD) ? attestorD.bytes : undefined;
   const subjectId = isBytes(subjectD) ? utf8(subjectD.bytes) : undefined;
@@ -307,7 +344,28 @@ export function decodeEscrowDatum(utxo: UTxO): DecodedEscrowDatum | undefined {
     if (!isBytes(outcomeD) || !beneficiary) return undefined;
     payouts.push({ outcome: utf8(outcomeD.bytes), beneficiary });
   }
-  return { sponsor, attestor, subjectId, payouts, deadline };
+  // v1 datums have no fee field; v2 carries Option<FeeConfig> —
+  // Constr(0, [Constr(0, [cred, bps])]) for Some, Constr(1, []) for None.
+  let fee: DecodedFee | undefined;
+  if (feeD !== undefined) {
+    if (!isConstr(feeD)) return undefined;
+    if (feeD.constructor === 0n) {
+      const inner = feeD.fields[0];
+      if (
+        !isConstr(inner) ||
+        inner.fields.length !== 2 ||
+        !isInt(inner.fields[1])
+      ) {
+        return undefined;
+      }
+      const recipient = decodeCredential(inner.fields[0]);
+      if (!recipient) return undefined;
+      fee = { recipient, bps: Number(inner.fields[1].int) };
+    } else if (feeD.constructor !== 1n || feeD.fields.length !== 0) {
+      return undefined;
+    }
+  }
+  return { sponsor, attestor, subjectId, payouts, deadline, fee };
 }
 
 /**
@@ -472,6 +530,12 @@ export class EscrowContract {
     attestationUtxo: UTxO;
     outcome: string;
     payoutAddress: string;
+    /**
+     * Required when the escrow datum carries a fee with `bps > 0` whose
+     * recipient differs from the payout beneficiary: a bech32 address whose
+     * payment credential is `datum.fee.recipient`.
+     */
+    feeAddress?: string;
   }): Promise<BuiltTx> => {
     const { escrowUtxo, attestationUtxo, outcome, payoutAddress } = input;
 
@@ -503,6 +567,58 @@ export class EscrowContract {
       );
     }
 
+    // v2 settlement fee: charged on the vault's lovelace only. Native tokens
+    // always move to the beneficiary intact — exactly what the validator
+    // enforces with `covers_minus_lovelace`.
+    const vaultValue = utxoValue(escrowUtxo);
+    const vaultLovelace = vaultValue.lovelace ?? 0n;
+    const feeLovelace =
+      datum.fee !== undefined && datum.fee.bps > 0
+        ? (vaultLovelace * BigInt(datum.fee.bps)) / 10_000n
+        : 0n;
+    const chargesFee =
+      feeLovelace > 0n && !sameCredential(datum.fee!.recipient, payout.beneficiary);
+
+    const outputs = [];
+    if (chargesFee) {
+      const feeCred =
+        input.feeAddress !== undefined
+          ? addressCredential(input.feeAddress)
+          : undefined;
+      if (
+        input.feeAddress === undefined ||
+        feeCred === undefined ||
+        !sameCredential(feeCred, datum.fee!.recipient)
+      ) {
+        throw new Error(
+          "this escrow charges a settlement fee: pass `feeAddress` whose " +
+            "payment credential matches the datum's fee recipient",
+        );
+      }
+      outputs.push(
+        output({
+          address: payoutAddress,
+          value: { ...vaultValue, lovelace: vaultLovelace - feeLovelace },
+          label: "payout",
+        }),
+        output({
+          address: input.feeAddress,
+          // Respect the Cardano min-UTxO floor on tiny vaults; for ≥100 ADA
+          // vaults at 1%, feeLovelace is already above it.
+          value: {
+            lovelace: feeLovelace >= 1_000_000n ? feeLovelace : 1_000_000n,
+          },
+          label: "settlement-fee",
+        }),
+      );
+    } else {
+      // feeLovelace === 0 or fee recipient is the beneficiary: full vault to
+      // the beneficiary (validator requires `covers` in both cases).
+      outputs.push(
+        output({ address: payoutAddress, value: vaultValue, label: "payout" }),
+      );
+    }
+
     return this.builder.build(
       [
         spend.plutus({
@@ -517,11 +633,7 @@ export class EscrowContract {
         // the attestation UTxO anyway; this also satisfies the validator's
         // `is_authorized` check).
         guard.pubKey({ keyHash: datum.attestor, label: "attestor" }),
-        output({
-          address: payoutAddress,
-          value: utxoValue(escrowUtxo),
-          label: "payout",
-        }),
+        ...outputs,
         validity({ until: await this.settleUntil(datum.deadline) }),
       ],
       { payer: this.wallet },

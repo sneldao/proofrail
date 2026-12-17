@@ -92,6 +92,35 @@ describe("Escrow off-chain", () => {
     });
   });
 
+  it("round-trips a v2 EscrowDatum with a settlement fee", () => {
+    const params: EscrowParams = {
+      ...PARAMS,
+      fee: { recipient: { type: "key", hash: "66".repeat(28) }, bps: 100 },
+    };
+    const decoded = decodeEscrowDatum(utxoWithDatum(escrowDatumToData(params)));
+    expect(decoded?.fee).toEqual({
+      recipient: { type: "key", hash: "66".repeat(28) },
+      bps: 100,
+    });
+  });
+
+  it("encodes fee-free v2 datums as Option None (Constr 1)", () => {
+    const data = escrowDatumToData(PARAMS);
+    expect(data.alternative).toBe(0);
+    expect(data.fields).toHaveLength(6);
+    expect(data.fields[5]).toEqual({ alternative: 1, fields: [] });
+    const decoded = decodeEscrowDatum(utxoWithDatum(data));
+    expect(decoded?.fee).toBeUndefined();
+  });
+
+  it("decodes legacy 5-field v1 datums with no fee", () => {
+    const v2 = escrowDatumToData(PARAMS);
+    const legacy = { alternative: 0, fields: v2.fields.slice(0, 5) };
+    const decoded = decodeEscrowDatum(utxoWithDatum(legacy));
+    expect(decoded?.subjectId).toBe("bounty-1");
+    expect(decoded?.fee).toBeUndefined();
+  });
+
   it("decodes nothing from a UTxO without an inline datum", () => {
     const utxo = {
       input: { txHash: "00".repeat(32), outputIndex: 0 },

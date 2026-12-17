@@ -1276,12 +1276,13 @@ code { color: var(--signal); font-size: .92em; }
   gap: .6rem;
 }
 .ledger-subject-name {
+  /* keep max-width tight so the "rail" link never clips at 1280px */
   font-family: var(--serif);
   font-size: .95rem;
   font-weight: 560;
   color: var(--ink);
   display: inline-block;
-  max-width: 175px;
+  max-width: 155px;
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: middle;
